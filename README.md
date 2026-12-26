@@ -6,13 +6,14 @@ Control a **JSR / XHAUST active-sound exhaust** from the BMW iDrive screen inste
 
 ![Exhaust page](docs/media/exhaust.png)
 
-> **Early version (0.1.0).** The Bluetooth route is proven on a real car, but the packaged app has not been installed on one yet.
+> **Early version (0.1.1), not reliable yet.** It installs and runs, but on the first car the connection got stuck at the first try with 0.1.0.
+> 0.1.1 has a likely fix that has not been tried on a car.
 > Read [What is tested](#what-is-tested) and [Risks](#risks) first.
 
 ## Features
 
 - Pick one of the module's 8 sounds, by touch
-- Volume, dynamic (1–4), popcorn, start-up sound, and the exhaust sound on or off
+- Volume, dynamic (1–6), popcorn, start-up sound, and the exhaust sound on or off
 - **A setup for Sport, Comfort and Eco**, applied when you switch the driving mode
 - Works in the background: the app does not have to be open
 - Reconnects by itself, and can release the module for the phone app
@@ -36,12 +37,14 @@ iDrive 8 is not supported.
 
 | | Status |
 |---|---|
-| Sounds, volume, dynamic, popcorn, mute on a JSR-281C | ✅ on the car, from a laptop |
+| Sounds, volume, popcorn, mute on a JSR-281C | ✅ on the car, from a laptop |
+| Dynamic | ❌ not yet: 0.1.1 sends the command the phone app uses |
 | Finding the module, connecting and muting it from the head unit's Bluetooth | ✅ on the car (G22, Broadcom BCM89359), with a script |
 | The service: search, reconnect, driving modes, error handling | ✅ on a bench, against a simulated BMW Bluetooth service |
 | The screens | ✅ in the emulator |
-| Installing from the Store and running the app | ❌ not yet |
-| Reading the driving mode | ❌ not yet here; other apps use the same signal |
+| Installing from the Store and running the app | ✅ on the car |
+| Reading the driving mode | ✅ on the car (Comfort; the others not checked) |
+| The app connecting to the module | ❌ stuck halfway with 0.1.0, 0.1.1 not tried |
 | Hours of connection next to calls, music and CarPlay | ❌ not yet |
 | Start-up sound | ❌ not yet, taken from the phone app's code |
 | Other JSR / XHAUST modules, head units with an NXP chip | ❌ unknown |
@@ -63,7 +66,7 @@ If you try it, please open an issue with your car, module and result, good or ba
 
 | Mode | Sound | Volume | Dynamic | Popcorn |
 |---|---|---:|---:|---|
-| Sport | 3 (SLS) | 100 | 4 | on |
+| Sport | 3 (SLS) | 100 | 6 | on |
 | Comfort | 8 (M4) | 60 | 2 | off |
 | Eco | 8 (M4) | 35 | 1 | off |
 
@@ -86,8 +89,8 @@ when there are several. Restart the head unit afterwards.
 
 ## Risks
 
-- **The Bluetooth service is shared with your phone.** While this was being developed, one badly timed disconnect hung it, and
-  the phone had no Bluetooth until the head unit was restarted. The service is written to avoid that case, and stops sending anything when Bluetooth
+- **The Bluetooth service is shared with your phone.** While this was being developed, a disconnect hung it twice, and
+  the phone had no Bluetooth until the head unit was restarted. The service no longer disconnects in that situation, and stops sending anything when Bluetooth
   stops answering. It can still happen.
 - If it does: restart the head unit. If it keeps happening, remove **Exhaust** and **Exhaust service** in the Store and restart.
 - Your car, your risk. Root access and third-party software can cause faults and affect the warranty.
@@ -100,6 +103,7 @@ when there are several. Restart the head unit afterwards.
 | Service not running | Restart the head unit once after installing |
 | Waiting: module not found | Start the engine, close the phone app, then press **Search now** |
 | Waiting: the car is searching for a device | Leave the car's Bluetooth menu |
+| Module stuck | Switch the engine off for a minute so the module loses power, or restart the head unit |
 | Bluetooth fault | Restart the head unit |
 | Driving mode: not reported yet | Switch the mode once. If it stays, open an issue |
 

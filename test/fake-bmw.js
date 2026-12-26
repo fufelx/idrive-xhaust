@@ -22,7 +22,7 @@ function startBus() {
 
 class FakeBmw {
     constructor(o) {
-        Object.assign(this, { mac: 'AA_BB_CC_DD_EE_01', alias: 'JSR-281C', present: true, growMs: 150, connectError: 0, foreignSearch: false }, o);
+        Object.assign(this, { mac: 'AA_BB_CC_DD_EE_01', alias: 'JSR-281C', present: true, growMs: 150, connectError: 0, foreignSearch: false, stalls: 0 }, o);
         this.calls = []; this.writes = []; this.searching = false; this.le = false; this.status = 'disconnected'; this.hung = false; this.listed = true;
     }
     async start(sock) { this.bus = await new Bus(sock).connect(); this.bus.onCall = (m, reply) => this.called(m, reply); await this.own('org.bluez.hci0'); return this; }
@@ -53,8 +53,9 @@ class FakeBmw {
         case 'Connect':
             if (this.connectError) { err(this.connectError); break; }
             this.status = 'connected'; this.listed = false; err(0);
-            for (const c of this.chars) { await new Promise((r) => setTimeout(r, this.growMs)); await this.own(c); }
-            this.listed = true;
+            const stalled = this.stalls-- > 0;
+            for (const c of (stalled ? this.chars.slice(0, 1) : this.chars)) { await new Promise((r) => setTimeout(r, this.growMs)); await this.own(c); }
+            if (!stalled) this.listed = true;
             break;
         case 'Disconnect':
             if (!this.listed) { this.hung = true; break; }

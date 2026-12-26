@@ -36,7 +36,7 @@ Notifications have the same format but arrive in pieces of one or two bytes: col
 |---:|---|---|---|
 | 3 | volume | 1 byte: `0`, or `round(0.45 · v) + 55` for v = 1–100 | works |
 | 5 | mute | `1` mute, `0` unmute | works, also from the head unit |
-| 10 | dynamic | `1`–`4` | works |
+| 4 | boost, the phone app's **Dynamic** | `6 · step`, step 0–5 | not tried |
 | 14 | start-up sound | `1` on, `0` off | not tried |
 | 16 | popcorn (pops and bangs) | `1` on, `0` off | works |
 | 18 | select sound | `1`–`8` | works |
@@ -47,8 +47,8 @@ From the app's code, not tried here:
 |---:|---|---|
 | 0 | init | none |
 | 1 / 2 | diagnostics request / reply | none / ? |
-| 4 | boost | 1 byte |
 | 6 | next sound | none |
+| 10 | dynamic | `1`–`4`; the app has the command but never sends it. The module takes it, the effect is unclear |
 | 11 / 12 | sound list request / reply | `3` / one packet per sound, its name as ASCII |
 | 13 | tone range | low, high (0–100) |
 | 15 | rpm range, sent by the module about once a second | two 16-bit little-endian values |

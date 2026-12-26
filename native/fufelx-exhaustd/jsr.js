@@ -4,7 +4,7 @@
  *
  *   FA A6 LEN CMD payload... SUM      LEN = 1 + payload length, SUM = LEN + CMD + payload, mod 256
  */
-const CMD = { VOLUME: 3, MUTE: 5, DYNAMIC: 10, STARTUP: 14, POPCORN: 16, SOUND: 18 };
+const CMD = { VOLUME: 3, BOOST: 4, MUTE: 5, STARTUP: 14, POPCORN: 16, SOUND: 18 };
 
 function packet(cmd, payload) {
     const body = [1 + payload.length, cmd].concat(payload);
@@ -22,7 +22,8 @@ const bool = (v) => (typeof v === 'boolean' ? v : undefined);
 const FIELDS = {
     sound: { check: int(1, 8), packet: (v) => packet(CMD.SOUND, [v]) },
     volume: { check: int(0, 100), packet: (v) => packet(CMD.VOLUME, [volumeByte(v)]) },
-    dynamic: { check: int(1, 4), packet: (v) => packet(CMD.DYNAMIC, [v]) },
+    // the phone app's Dynamic: its six steps are the boost command (command 10, "dynamic", is never sent by it)
+    dynamic: { check: int(1, 6), packet: (v) => packet(CMD.BOOST, [6 * (v - 1)]) },
     popcorn: { check: bool, packet: (v) => packet(CMD.POPCORN, [v ? 1 : 0]) },
     startup: { check: bool, packet: (v) => packet(CMD.STARTUP, [v ? 1 : 0]) },
     mute: { check: bool, packet: (v) => packet(CMD.MUTE, [v ? 1 : 0]) },

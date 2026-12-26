@@ -16,7 +16,7 @@ const W = 1600, H = 520;
 const FES = 'de.bmw.infotainment.drivingexcitement.FES';
 const MODES = [['SPORT', 'Sport'], ['COMFORT', 'Comfort'], ['ECO', 'Eco']];
 const TABS = ['Exhaust', 'Modes', 'Connection'];
-const LINK = { off: 'Released', waiting: 'Waiting', searching: 'Searching', connecting: 'Connecting', loading: 'Connecting', ready: 'Connected', fault: 'Bluetooth fault' };
+const LINK = { off: 'Released', waiting: 'Waiting', searching: 'Searching', connecting: 'Connecting', loading: 'Connecting', ready: 'Connected', stalled: 'Module stuck', fault: 'Bluetooth fault' };
 const GREEN = '#2fd27a';
 
 mgu.run({
@@ -64,7 +64,7 @@ mgu.run({
         }
         function dynamic(cv, t, x, y, w, v, change, key) {
             if (!cv.own) { cv.text(num(v), x + w, y + 34, 26, t.text, { font: 'bold', align: 'right' }); return; }
-            G.segment(cv, t, x, y, w, 48, [1, 2, 3, 4].map((n) => ({ label: String(n), on: v === n, run: () => change(n), key: key + n })));
+            G.segment(cv, t, x, y, w, 48, [1, 2, 3, 4, 5, 6].map((n) => ({ label: String(n), on: v === n, run: () => change(n), key: key + n })));
         }
 
         function drawExhaust(cv, t) {
@@ -118,9 +118,10 @@ mgu.run({
             });
             if (on && s.link === 'waiting' && s.detail) cv.text(s.detail, 760, 150, 24, t.dim);
             const hint = !on ? 'Restart the head unit once after the installation' : s.link === 'fault' ? 'Restart the head unit to get Bluetooth back'
+                : s.link === 'stalled' ? 'Switch the engine off for a minute, or restart the head unit'
                 : s.link === 'off' ? 'The phone app can connect now' : s.link === 'waiting' ? 'The next search starts by itself' : '';
             if (hint) cv.text(hint, 64, 350, 24, t.text);
-            if (on && s.link !== 'off' && s.link !== 'fault' && s.link !== 'ready') cv.text('The module keeps one connection: close the phone app', 64, 390, 24, t.dim);
+            if (on && s.link !== 'off' && s.link !== 'fault' && s.link !== 'ready' && s.link !== 'stalled') cv.text('The module keeps one connection: close the phone app', 64, 390, 24, t.dim);
             if (!on) return;
             if (s.enabled) {
                 G.button(cv, t, 64, 420, 460, 64, 'Search now', () => client.send({ cmd: 'retry' }), { key: 'retry', busy: s.link !== 'waiting' && s.link !== 'fault' });

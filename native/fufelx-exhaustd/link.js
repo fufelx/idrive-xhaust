@@ -5,26 +5,28 @@
  * GeniviBTService puts a BlueZ-like interface on the head unit's connectivity bus (docs/BMW-BLUETOOTH.md). It
  * also carries the phone's calls and music, so this file is careful with it. The rules, each learnt on a car:
  *
- *   - never disconnect while the module's characteristics are still being listed: that hung the service until
- *     the head unit was restarted;
+ *   - never disconnect before the module's characteristics are all listed, however long ago the list stopped: that
+ *     hung the service until the head unit was restarted, twice;
  *   - the service refuses to connect a phone while a search runs: searches are short, with growing pauses, and
  *     none in the first minutes after a start, when the phone comes back;
  *   - a search somebody else runs (the car's own "add a device") is left alone;
  *   - the search filter is ours only while our search runs;
  *   - when the service stops answering, nothing more is sent to it until the next start or until the user asks.
  *
- * States: off, waiting, searching, connecting, loading, ready, fault. Events: 'state', 'ready'.
+ * States: off, waiting, searching, connecting, loading, stalled, ready, fault. Events: 'state', 'ready'.
  */
 const { EventEmitter } = require('events');
 
 const ADAPTER = 'org.bluez.hci0', ADAPTER_PATH = '/org/bluez/hci0', ADAPTER_IF = 'org.bluez.bluez.Adapter';
 const DEVICE_IF = 'org.bluez.bluez.Device.v3_0', SERVICE_IF = 'org.bluez.bluez.Service.v3_0', CHAR_IF = 'org.bluez.bluez.GattCharacteristic.v1_0';
+// the head unit's clock jumps by years while it starts: every wait is measured with this one
+const now = () => { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; };
 const VARIANT_STRING = 3;                 // a string's place in the service's variants, counted from the end (CommonAPI)
 
 const TIMES = {
     boot: 75000,                          // no search before the head unit is up this long
-    search: 12000, poll: 1000, settle: 1500,
-    connect: 25000, load: 60000, loadStable: 3000, loadGiveUp: 15000,
+    search: 12000, poll: 1000, settle: 3000,
+    connect: 25000, load: 90000, loadStable: 3000, loadGiveUp: 20000,
     watch: 10000, gap: 120, call: 5000,
     pauses: [20000, 30000, 60000, 120000, 300000],
 };
@@ -164,12 +166,11 @@ class Link extends EventEmitter {
         // told to stop: everything is listed by now, so a disconnect is safe
         await this._service(dev, 'Disconnect', 15000).catch((e) => this.log('disconnect: ' + e.message));
     }
+    /** A module that is still connected (its object stays on the bus as long), however much of its list is there. */
     async _leftOver() {
-        if (!this.address) return null;
-        const dev = 'dev_LE_' + this.address.replace(/:/g, '_');
-        const names = await this._ours(dev);
-        if (!names.some((n) => /\.char_FFF2_\d+$/i.test(n))) return null;
-        const st = await this._service(dev, 'getStatusAttribute');
+        const dev = await this._match(new Set());
+        if (!dev) return null;
+        const st = await this._service(dev, 'getStatusAttribute').catch((e) => { if (e instanceof Fault || e.timeout) throw e; return ['gone']; });
         return st[0] === 'connected' ? dev : null;
     }
     async _search(gen) {
@@ -181,13 +182,17 @@ class Link extends EventEmitter {
         try {
             const r = await this._adapter('StartDiscovery');
             if (r[0]) throw new Error('search refused: ' + r[0]);
-            const end = Date.now() + this.t.search, other = new Set();
+            const end = now() + this.t.search, other = new Set();
             try {
-                while (!found && Date.now() < end && gen === this.gen) {
+                while (!found && now() < end && gen === this.gen) {
                     await this._sleep(this.t.poll);
                     found = await this._match(other);
                 }
-            } finally { await this._adapter('StopDiscovery'); }
+            } finally {
+                await this._adapter('StopDiscovery');
+                // the search ends a little after the answer; connecting into its end left the list half read
+                for (let i = 0; i < 10 && (await this._adapter('getDiscoveringAttribute'))[0]; i++) await new Promise((r) => setTimeout(r, Math.min(this.t.poll, 300)));
+            }
         } finally { await this._filter(false); }
         this._check(gen);
         return found;
@@ -208,23 +213,29 @@ class Link extends EventEmitter {
         }
         return null;
     }
-    /** Waits for the write characteristic, and for the list to stop growing. Never cuts the link while it grows. */
+    /**
+     * Waits for the write characteristic, and for the list to stop growing. The list can stop halfway with the link
+     * up (seen on the car). Nothing may be done then: we wait until the module goes (engine off) and start over.
+     */
     async _load(dev, gen) {
-        const t0 = Date.now();
+        const t0 = now();
         let count = -1, since = t0;
         for (;;) {
-            const names = await this._ours(dev);
-            const now = Date.now();
-            if (names.length !== count) { count = names.length; since = now; }
-            const char = names.filter((n) => /\.char_FFF2_\d+$/i.test(n))[0], still = now - since;
+            const names = await this._ours(dev), at = now();
+            if (names.length !== count) { count = names.length; since = at; }
+            const char = names.filter((n) => /\.char_FFF2_\d+$/i.test(n))[0], still = at - since;
             if (char && still >= this.t.loadStable) return char;
-            if (!char && still >= this.t.loadGiveUp && now - t0 >= this.t.loadGiveUp) {
-                const st = count ? await this._service(dev, 'getStatusAttribute') : ['gone'];
-                if (st[0] === 'connected') await this._service(dev, 'Disconnect', 15000);
-                throw new Error(st[0] === 'connected' ? 'this device has no FFF2: not a JSR module' : 'connection lost');
+            if (!char && still >= this.t.loadGiveUp) {
+                const st = await this._service(dev, 'getStatusAttribute').catch((e) => { if (e instanceof Fault || e.timeout) throw e; return ['gone']; });
+                if (st[0] !== 'connected') throw new Error('connection lost');
+                if (this.state !== 'stalled') this.log('link: the list stopped at ' + count + ' objects');
+                this._set('stalled');
+                if (gen !== this.gen) throw new Error('left connected');
+                await this._sleep(this.t.watch);
+                continue;
             }
-            if (now - t0 > this.t.load) throw new Fault('the module\'s list never ended');
-            // (also while told to stop: the list has to end first)
+            if (at - t0 > this.t.load && this.state !== 'stalled') throw new Fault('the module\'s list never ended');
+            // (also while told to stop: a list that still grows has to end first)
             await new Promise((r) => setTimeout(r, Math.min(this.t.poll, 500)));
         }
     }

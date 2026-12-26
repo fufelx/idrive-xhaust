@@ -32,7 +32,8 @@ test('packets are the ones the module took on the car', () => {
     assert.strictEqual(hex('volume', 0), 'faa602030005');
     assert.strictEqual(hex('volume', 60), 'faa602035257');
     assert.strictEqual(hex('sound', 8), 'faa60212081c');
-    assert.strictEqual(hex('dynamic', 1), 'faa6020a010d');
+    assert.strictEqual(hex('dynamic', 1), 'faa602040006');
+    assert.strictEqual(hex('dynamic', 6), 'faa602041e24');
     assert.strictEqual(hex('popcorn', true), 'faa602100113');
     assert.strictEqual(hex('startup', true), 'faa6020e0111');
 });
@@ -121,6 +122,31 @@ test('a silent Bluetooth service gets nothing more until asked', async () => {
     await until(() => r.link.state === 'ready', 'ready again');
     await r.end();
 });
+test('a list that stops halfway: never cut, made again once the module was gone', async () => {
+    const r = await rig({ stalls: 1 }), real = Date.now;
+    try {
+        r.link.start();
+        await until(() => r.link.state === 'loading', 'loading');
+        Date.now = () => real() - 3 * 365 * 86400000;           // the head unit's clock does this while it starts
+        for (let i = 0; i < 300 && r.link.state !== 'stalled'; i++) await sleep(10);
+    } finally { Date.now = real; }
+    assert.strictEqual(r.link.state, 'stalled');
+    await sleep(500);
+    assert.strictEqual(r.bmw.calls.indexOf('Disconnect'), -1);
+    r.bmw.status = 'disconnected';
+    for (const c of r.bmw.chars) await r.bmw.disown(c);
+    await until(() => r.link.state === 'ready', 'ready');
+    await r.end();
+});
+test('stopped while the list is stuck: left connected', async () => {
+    const r = await rig({ stalls: 1 });
+    r.link.start();
+    await until(() => r.link.state === 'stalled', 'stalled');
+    await r.link.stop();
+    assert.strictEqual(r.bmw.calls.indexOf('Disconnect'), -1);
+    assert.strictEqual(r.bmw.hung, false);
+    await r.end();
+});
 test('a lost link comes back', async () => {
     const r = await rig();
     r.link.start();
@@ -157,7 +183,7 @@ test('service: modes, setups, what is sent and what is kept', async () => {
     assert.deepStrictEqual(bmw.writes, [], 'nothing chosen yet: the module keeps its own setup');
     send({ cmd: 'mode', mode: 'SPORT' });
     await until(() => bmw.writes.length === 5, 'the sport setup');
-    assert.deepStrictEqual(bmw.writes, ['faa602120317', 'faa602036469', 'faa6020a0410', 'faa602100113', 'faa602050007']);
+    assert.deepStrictEqual(bmw.writes, ['faa602120317', 'faa602036469', 'faa602041e24', 'faa602100113', 'faa602050007']);
     assert.deepStrictEqual(last.live, PRESETS.SPORT);
     send({ cmd: 'mode', mode: 'SPORT' }); send('nonsense'); send({ cmd: 'mode', mode: 'WARP' }); send('null');
     await until(() => errors === 3, 'errors');
