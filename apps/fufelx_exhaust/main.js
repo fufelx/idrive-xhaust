@@ -76,6 +76,9 @@ mgu.run({
                 else cv.text((on ? '> ' : '') + (s.sounds[i] || String(i + 1)), x, y + 52, 32, on ? t.sel || t.accent : t.dim, { font: 'bold' });
             }
             G.panel(cv, t, 948, 44, 628, 468, 'Now');
+            // whose setup the changes go to
+            const cur = s.auto && MODES.filter((m) => m[0] === s.mode)[0];
+            if (cur) cv.text(cur[1], 1548, 84, 24, GREEN, { font: 'bold', align: 'right' });
             const row = (y, label) => cv.text(label, 976, y + 33, 24, t.dim);
             row(108, 'Volume'); volume(cv, t, 1220, 104, 328, L.volume, (v) => set({ volume: v }), 'vol');
             row(188, 'Dynamic'); dynamic(cv, t, 1220, 188, 328, L.dynamic, (v) => set({ dynamic: v }), 'dyn');

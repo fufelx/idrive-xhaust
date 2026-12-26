@@ -8,12 +8,16 @@ const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { Bus } = require('../native/fufelx-exhaustd/dbus');
 
+const children = [];
+process.on('exit', () => children.forEach((c) => c.kill()));       // also after a failed test
+
 function startBus() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exh-')), sock = path.join(dir, 'bus');
     const conf = path.join(dir, 'bus.conf');
     fs.writeFileSync(conf, '<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">' +
         '<busconfig><listen>unix:path=' + sock + '</listen><auth>EXTERNAL</auth><policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>');
     const p = spawn('dbus-daemon', ['--config-file=' + conf, '--nofork'], { stdio: 'inherit' });
+    children.push(p);
     return new Promise((res, rej) => {
         let n = 0;
         const t = setInterval(() => { if (fs.existsSync(sock)) { clearInterval(t); res({ sock, dir, stop: () => p.kill() }); } else if (++n > 100) { clearInterval(t); rej(new Error('no bus')); } }, 20);
@@ -24,6 +28,7 @@ function startBus() {
 class Terminal {
     constructor(onMessage) {
         this.p = spawn('python3', ['-u', '-c', 'import os,pty,tty\nm,s=pty.openpty()\ntty.setraw(s)\nprint(os.ttyname(s))\nwhile 1: print(os.read(m,1024).hex())']);
+        children.push(this.p);
         this.ready = new Promise((res) => {
             let buf = '', name = null;
             this.p.stdout.on('data', (d) => { buf += d; const l = buf.split('\n'); buf = l.pop(); l.forEach((x) => { if (name) onMessage(x); else res(name = x); }); });

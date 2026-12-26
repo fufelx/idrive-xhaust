@@ -6,7 +6,8 @@
  *
  * Control socket /run/fufelx-exhaustd/ctl.sock (0660, group tm_oap_app: the head unit's apps), JSON lines.
  * Every client gets the whole state at once and after every change. Requests:
- *   {"cmd":"set","patch":{"sound":3,"volume":60}}      now: sound 1-8, volume 0-100, dynamic 1-6, popcorn, startup, mute
+ *   {"cmd":"set","patch":{"sound":3,"volume":60}}      now, and kept for the current mode with auto on:
+ *                                                      sound 1-8, volume 0-100, dynamic 1-6, popcorn; startup, mute: for all modes
  *   {"cmd":"mode","mode":"SPORT"}                      the car's driving mode: SPORT, COMFORT or ECO
  *   {"cmd":"preset","mode":"ECO","patch":{...}}        change a mode's setup
  *   {"cmd":"store","mode":"ECO"}                       what plays now becomes that mode's setup
@@ -25,20 +26,21 @@ const { Bus } = require('./dbus');
 const { Link } = require('./link');
 const { FIELDS, ORDER, clean } = require('./jsr');
 
-const VERSION = '0.1.2';
+const VERSION = '0.1.3';
 const DATA = process.env.EXHAUST_DATA || '/var/opt/fufelx-exhaustd';
 const CTL = process.env.EXHAUST_CTL || '/run/fufelx-exhaustd/ctl.sock';
 const BUS = process.env.EXHAUST_BUS || '/var/run/dbus/connectivity_socket';
 const APP_GROUP = 'tm_oap_app';
 const MODES = ['SPORT', 'COMFORT', 'ECO'];
-const PRESET_FIELDS = ['sound', 'volume', 'dynamic', 'popcorn', 'mute'];
+// (mute and the start-up sound are for all modes: a mode never turns a silenced exhaust on again)
+const PRESET_FIELDS = ['sound', 'volume', 'dynamic', 'popcorn'];
 const MAX_LINE = 4096, MAX_CLIENTS = 8;
 // as they are on a JSR-281C; other modules may carry others (config.json "sounds")
 const SOUNDS = ['G63', 'R35', 'SLS', 'M5', 'GT500', 'RS3', 'RAPTOR', 'M4'];
 const PRESETS = {
-    SPORT: { sound: 3, volume: 100, dynamic: 6, popcorn: true, mute: false },
-    COMFORT: { sound: 8, volume: 60, dynamic: 2, popcorn: false, mute: false },
-    ECO: { sound: 8, volume: 35, dynamic: 1, popcorn: false, mute: false },
+    SPORT: { sound: 3, volume: 100, dynamic: 6, popcorn: true },
+    COMFORT: { sound: 8, volume: 60, dynamic: 2, popcorn: false },
+    ECO: { sound: 8, volume: 35, dynamic: 1, popcorn: false },
 };
 
 const log = (s) => console.log(s);
@@ -105,7 +107,11 @@ class Exhaust {
     request(r) {
         const mode = MODES.indexOf(r.mode) >= 0 ? r.mode : null;
         switch (r.cmd) {
-        case 'set': this.apply(clean(r.patch)); return true;
+        case 'set':
+            // while the driving mode is followed, what is changed belongs to the mode driven in
+            if (this.auto && this.mode) Object.assign(this.presets[this.mode], clean(r.patch, PRESET_FIELDS));
+            this.apply(clean(r.patch));
+            return true;
         case 'mode':
             if (!mode) return false;
             if (mode === this.mode) return true;

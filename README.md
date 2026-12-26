@@ -6,7 +6,7 @@ Control a **JSR / XHAUST active-sound exhaust** from the BMW iDrive screen inste
 
 ![Exhaust page](docs/media/exhaust.png)
 
-> **Early version (0.1.2).** It works on the one car it was made on, for a short time so far. Do not use 0.1.0 or 0.1.1: they can hang the
+> **Early version (0.1.3).** It works on the one car it was made on, for a short time so far. Do not use 0.1.0 or 0.1.1: they can hang the
 > head unit's Bluetooth.
 > Read [What is tested](#what-is-tested) and [Risks](#risks) first.
 
@@ -59,7 +59,8 @@ If you try it, please open an issue with your car, module and result, good or ba
 
 ## Use
 
-**Exhaust** changes what plays now. **Modes** holds the setup of each driving mode:
+**Exhaust** changes what plays now, and keeps it for the driving mode you are in (its name is shown at the top right). **Modes** shows the
+setups of all three:
 
 | Mode | Sound | Volume | Dynamic | Popcorn |
 |---|---|---:|---:|---|
@@ -68,8 +69,8 @@ If you try it, please open an issue with your car, module and result, good or ba
 | Eco | 8 (M4) | 35 | 1 | off |
 
 These are the defaults. Change them there, or set up a sound on the first page and press **Save current sound**
-under a mode. Adaptive counts as Comfort, Sport Plus and Sport Individual as Sport. A change on the first page lasts until the next change
-of the driving mode. Turn **Follow the driving mode** off to choose everything by hand.
+under a mode. Adaptive counts as Comfort, Sport Plus and Sport Individual as Sport. The start-up
+sound and turning the exhaust sound off count for all modes. Turn **Follow the driving mode** off to choose everything by hand.
 
 **Connection → Release for the phone** disconnects the module so the phone app can use it. It stays released until you press **Connect**.
 Sometimes the module cannot be released safely; the page then asks you to restart the head unit.
@@ -102,6 +103,7 @@ when there are several. Restart the head unit afterwards.
 | Waiting: module not found | Start the engine, close the phone app, then press **Search now** |
 | Waiting: the car is searching for a device | Leave the car's Bluetooth menu |
 | Bluetooth fault | Restart the head unit |
+| The app disappears for about 8 seconds after a mode change | That is BMW's own driving-mode menu on top of it. The app comes back when the menu closes |
 | Driving mode: not reported yet | Switch the mode once. If it stays, open an issue |
 
 Log, over SSH on the head unit:
