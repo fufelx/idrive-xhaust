@@ -20,12 +20,29 @@ function startBus() {
     });
 }
 
+/** The stack's side of a device's terminal: what is written to it, message by message. */
+class Terminal {
+    constructor(onMessage) {
+        this.p = spawn('python3', ['-u', '-c', 'import os,pty,tty\nm,s=pty.openpty()\ntty.setraw(s)\nprint(os.ttyname(s))\nwhile 1: print(os.read(m,1024).hex())']);
+        this.ready = new Promise((res) => {
+            let buf = '', name = null;
+            this.p.stdout.on('data', (d) => { buf += d; const l = buf.split('\n'); buf = l.pop(); l.forEach((x) => { if (name) onMessage(x); else res(name = x); }); });
+        });
+    }
+    stop() { this.p.kill(); }
+}
+
 class FakeBmw {
     constructor(o) {
         Object.assign(this, { mac: 'AA_BB_CC_DD_EE_01', alias: 'JSR-281C', present: true, growMs: 150, connectError: 0, foreignSearch: false, stalls: 0 }, o);
         this.calls = []; this.writes = []; this.searching = false; this.le = false; this.status = 'disconnected'; this.hung = false; this.listed = true;
     }
-    async start(sock) { this.bus = await new Bus(sock).connect(); this.bus.onCall = (m, reply) => this.called(m, reply); await this.own('org.bluez.hci0'); return this; }
+    async start(sock) {
+        this.ttyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'exh-tty-'));
+        this.raw = [];
+        this.tty = new Terminal((hex) => { this.raw.push(hex); this.writes.push(hex.slice(24)); });
+        fs.symlinkSync(await this.tty.ready, path.join(this.ttyDir, 'GATT_' + this.mac));
+        this.bus = await new Bus(sock).connect(); this.bus.onCall = (m, reply) => this.called(m, reply); await this.own('org.bluez.hci0'); return this; }
     own(n) { return this.bus.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'RequestName', 'su', [n, 0]).catch(() => {}); }
     disown(n) { return this.bus.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'ReleaseName', 's', [n]).catch(() => {}); }
     get dev() { return 'dev_LE_' + this.mac; }
@@ -62,7 +79,7 @@ class FakeBmw {
             this.status = 'disconnected'; err(0);
             for (const c of this.chars) await this.disown(c);
             break;
-        case 'WriteValue': this.writes.push(m.args[0].toString('hex')); this.writePath = m.path; err(0); break;
+        case 'WriteValue': this.hung = true; break;          // (as good as: it did sooner or later)
         default: break;
         }
     }

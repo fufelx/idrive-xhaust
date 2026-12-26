@@ -6,8 +6,8 @@ Control a **JSR / XHAUST active-sound exhaust** from the BMW iDrive screen inste
 
 ![Exhaust page](docs/media/exhaust.png)
 
-> **Early version (0.1.1), not reliable yet.** It installs and runs, but on the first car the connection got stuck at the first try with 0.1.0.
-> 0.1.1 has a likely fix that has not been tried on a car.
+> **Early version (0.1.2).** It works on the one car it was made on, for a short time so far. Do not use 0.1.0 or 0.1.1: they can hang the
+> head unit's Bluetooth.
 > Read [What is tested](#what-is-tested) and [Risks](#risks) first.
 
 ## Features
@@ -37,15 +37,12 @@ iDrive 8 is not supported.
 
 | | Status |
 |---|---|
-| Sounds, volume, popcorn, mute on a JSR-281C | ✅ on the car, from a laptop |
-| Dynamic | ❌ not yet: 0.1.1 sends the command the phone app uses |
-| Finding the module, connecting and muting it from the head unit's Bluetooth | ✅ on the car (G22, Broadcom BCM89359), with a script |
-| The service: search, reconnect, driving modes, error handling | ✅ on a bench, against a simulated BMW Bluetooth service |
-| The screens | ✅ in the emulator |
-| Installing from the Store and running the app | ✅ on the car |
-| Reading the driving mode | ✅ on the car (Comfort; the others not checked) |
-| The app connecting to the module | ❌ stuck halfway with 0.1.0, 0.1.1 not tried |
-| Hours of connection next to calls, music and CarPlay | ❌ not yet |
+| Finding the module and connecting over the head unit's Bluetooth | ✅ on the car (G22, Broadcom BCM89359, JSR-281C) |
+| Sounds, volume, dynamic, popcorn, mute from the head unit | ✅ on the car: 38 commands in a row, with music playing |
+| Installing from the Store, the screens | ✅ on the car (0.1.0 and 0.1.1) |
+| Changing the sound with the driving mode | ✅ on the car |
+| Search, reconnect, error handling | ✅ on a bench, against a simulated BMW Bluetooth service |
+| Hours of driving next to calls, music and CarPlay | ❌ not yet |
 | Start-up sound | ❌ not yet, taken from the phone app's code |
 | Other JSR / XHAUST modules, head units with an NXP chip | ❌ unknown |
 
@@ -75,6 +72,7 @@ under a mode. Adaptive counts as Comfort, Sport Plus and Sport Individual as Spo
 of the driving mode. Turn **Follow the driving mode** off to choose everything by hand.
 
 **Connection → Release for the phone** disconnects the module so the phone app can use it. It stays released until you press **Connect**.
+Sometimes the module cannot be released safely; the page then asks you to restart the head unit.
 
 ### Other sound names
 
@@ -89,9 +87,9 @@ when there are several. Restart the head unit afterwards.
 
 ## Risks
 
-- **The Bluetooth service is shared with your phone.** While this was being developed, a disconnect hung it twice, and
-  the phone had no Bluetooth until the head unit was restarted. The service no longer disconnects in that situation, and stops sending anything when Bluetooth
-  stops answering. It can still happen.
+- **The Bluetooth service is shared with your phone.** Earlier versions hung it several times, and the phone had no Bluetooth until
+  the head unit was restarted. 0.1.2 avoids the two calls that did it ([details](docs/BMW-BLUETOOTH.md#what-goes-wrong)) and stops
+  sending anything when Bluetooth stops answering. It can still happen.
 - If it does: restart the head unit. If it keeps happening, remove **Exhaust** and **Exhaust service** in the Store and restart.
 - Your car, your risk. Root access and third-party software can cause faults and affect the warranty.
 - Loud exhaust sound may be illegal where you drive. Set the sound up while parked.
@@ -103,7 +101,6 @@ when there are several. Restart the head unit afterwards.
 | Service not running | Restart the head unit once after installing |
 | Waiting: module not found | Start the engine, close the phone app, then press **Search now** |
 | Waiting: the car is searching for a device | Leave the car's Bluetooth menu |
-| Module stuck | Switch the engine off for a minute so the module loses power, or restart the head unit |
 | Bluetooth fault | Restart the head unit |
 | Driving mode: not reported yet | Switch the mode once. If it stays, open an issue |
 
@@ -118,8 +115,9 @@ It contains the module's state changes and driving modes. The module's Bluetooth
 ## How it works
 
 ```
-driving mode ──► Exhaust app ──JSON, unix socket──► fufelx-exhaustd ──D-Bus──► BMW Bluetooth ──BLE──► module
-                 (screen)                           (root service)            (GeniviBTService)
+driving mode ──► Exhaust app ──JSON, unix socket──► fufelx-exhaustd ─────────► BMW Bluetooth ──BLE──► module
+                 (screen)                           (root service)            (D-Bus to connect,
+                                                                                    a terminal to write)
 ```
 
 Apps on the head unit cannot use Bluetooth themselves, so a small root service holds the connection. It is plain JavaScript on the

@@ -34,12 +34,12 @@ Properties are methods (`getPoweredAttribute`), and most calls return an `int32`
    end; a string is 3.
 2. `Adapter.StartDiscovery()`. LE devices appear on the bus as `dev_LE_…`; `getAliasAttribute` gives the name.
 3. `Adapter.StopDiscovery()`, then the filter back with an empty dictionary. Wait until `getDiscoveringAttribute` is
-   false and a few seconds more. The devices disappear again a
+   false. The devices disappear again a
    while after the search.
 4. `Connect()` on the device's **`GATT` object**. `Device.Connect` refuses LE devices.
 5. Wait until the characteristics have appeared on the bus and their number stays the same.
-6. `GattCharacteristic.WriteValue(ay value, a{s(yv)} options)`, options empty.
-7. `Disconnect()` on the `GATT` object.
+6. Write [through the terminal](#writing). `GattCharacteristic.WriteValue(ay, a{s(yv)})` works too, until it hangs everything.
+7. `Disconnect()` on the `GATT` object, **only if the list was complete**.
 
 ```sh
 A=unix:path=/var/run/dbus/connectivity_socket
@@ -47,17 +47,34 @@ busctl --address=$A call org.bluez.hci0 /org/bluez/hci0 org.bluez.bluez.Adapter 
   SetDiscoveryFilter 'a{s(yv)}' 1 Transport 3 s le
 ```
 
+## Writing
+
+For each connected LE device the stack has a pseudo-terminal, `/tmp/spp/GATT_AA_BB_CC_DD_EE_FF`, a link to `/dev/pts/N`.
+`GeniviBTService` talks to the stack through it, and root can write to it as well. A "write without response", numbers big-endian:
+
+```
+00 | seq | 01 0B | length of the rest (2) | handle (2) | offset (2) | data length (2) | data
+00   F0    01 0B   00 0C                    00 13        00 00        00 06             FA A6 02 05 01 08
+```
+
+- `handle` is the characteristic's value handle: the number at the end of its object name plus one (`char_FFF2_18` → 19).
+- `seq` must not be the one `GeniviBTService` waits for. It counts up from 0 with each request and ignores other answers, so use a high one.
+- Leave the answers alone: do not read from the terminal. Write only once the list of characteristics is complete or has long stopped.
+
 ## What goes wrong
 
-- **The list of characteristics can stop halfway, with the link still up.** `libwicome_gatt.so` waits for each answer
-  on a semaphore without a timeout, so one lost answer stops the listing for good. Seen in 2 of 3 connections. Those
-  two were made 1 and 1.5 seconds after the search was stopped, the good one after 2, which may or may not be the reason.
-- **`Disconnect` then hangs all of `GeniviBTService`**, even minutes later. Calls, music and CarPlay lose Bluetooth until
-  the head unit is restarted (hold the volume knob for about 30 seconds). Leave a stuck device alone; once it loses power, try again.
-- The clock jumps by years while the head unit starts. Measure waits with `process.hrtime()`, not `Date.now()`.
-- While a search runs, the service refuses to connect other devices, phones included
-  (`Error, discovery is in progress`, from its code). Keep searches short, and do not search right after the start.
-- The search filter is shared with the car's own "add a device". Put it back.
+`libwicome_gatt.so` takes one `read()` of the terminal for one message and waits for each answer on a semaphore without a timeout.
+When an answer arrives together with something the device sent by itself, it is lost and the wait never ends. (Read from the
+disassembly; it fits everything seen on the car.) A device that talks a lot, like this module, makes it likely:
 
-`native/fufelx-exhaustd/link.js` follows these rules; `dbus.js` next to it is a small D-Bus client in plain Node 8
-and can be used for other devices.
+- **`WriteValue` can hang all of `GeniviBTService`**, because it holds a lock meanwhile. Calls, music and CarPlay lose Bluetooth until
+  the head unit is restarted (hold the volume knob for about 30 seconds).
+- **The list of characteristics often stops halfway** after `Connect`, in 3 of 5 connections. The link is up and usable all the same.
+- **`Disconnect` then hangs the service too**, even minutes later. Leave such a link alone.
+- While a search runs, the service refuses to connect other devices, phones included (`Error, discovery is in progress`, from its
+  code). Keep searches short, and do not search right after the start.
+- The search filter is shared with the car's own "add a device". Put it back.
+- The clock jumps by years while the head unit starts. Measure waits with `process.hrtime()`, not `Date.now()`.
+
+`native/fufelx-exhaustd` follows these rules. `link.js` has the connection, `tty.js` the write, and `dbus.js` is a small D-Bus client in
+plain Node 8. They can be used for other devices.

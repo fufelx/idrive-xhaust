@@ -25,7 +25,7 @@ const { Bus } = require('./dbus');
 const { Link } = require('./link');
 const { FIELDS, ORDER, clean } = require('./jsr');
 
-const VERSION = '0.1.1';
+const VERSION = '0.1.2';
 const DATA = process.env.EXHAUST_DATA || '/var/opt/fufelx-exhaustd';
 const CTL = process.env.EXHAUST_CTL || '/run/fufelx-exhaustd/ctl.sock';
 const BUS = process.env.EXHAUST_BUS || '/var/run/dbus/connectivity_socket';
@@ -180,7 +180,7 @@ function main() {
         ex.saveNow();
         server.close();
         const t = setTimeout(() => process.exit(0), 18000);
-        ex.link.stop().then(() => { clearTimeout(t); process.exit(0); });
+        ex.link.stop(true).then(() => { clearTimeout(t); process.exit(0); });
     };
     process.on('SIGTERM', end);
     process.on('SIGINT', end);

@@ -18,10 +18,10 @@ const test = (name, fn) => tests.push([name, fn]);
 
 async function rig(fakeOpts, linkOpts) {
     const b = await startBus(), bmw = await new FakeBmw(fakeOpts).start(b.sock);
-    const link = new Link(Object.assign({ connectBus: () => new Bus(b.sock).connect(), name: 'JSR', times: FAST, uptime: () => 1e9 }, linkOpts));
+    const link = new Link(Object.assign({ connectBus: () => new Bus(b.sock).connect(), name: 'JSR', ttyDir: bmw.ttyDir, times: FAST, uptime: () => 1e9 }, linkOpts));
     const states = [];
     link.on('state', () => states.push(link.state));
-    return { b, bmw, link, states, async end() { link.stop(); await Promise.race([link.running, sleep(3000)]); bmw.bus.close(); b.stop(); } };
+    return { b, bmw, link, states, async end() { link.stop(); await Promise.race([link.running, sleep(3000)]); bmw.bus.close(); bmw.tty.stop(); b.stop(); } };
 }
 
 test('packets are the ones the module took on the car', () => {
@@ -66,7 +66,8 @@ test('finds the module, connects, writes to FFF2, lets go cleanly', async () => 
     assert.ok(r.link.send('mute', jsr.FIELDS.mute.packet(true)));
     await until(() => r.bmw.writes.length === 1, 'a write');
     assert.strictEqual(r.bmw.writes[0], 'faa602050108');
-    assert.strictEqual(r.bmw.writePath, '/org/bluez/hci0/dev_LE_AA_BB_CC_DD_EE_01/svc_FFF0_13/char_FFF2_18');
+    assert.strictEqual(r.bmw.raw[0], '00f0010b000c001300000006' + 'faa602050108');
+    assert.strictEqual(r.bmw.calls.indexOf('WriteValue'), -1);
     await r.link.stop();
     assert.strictEqual(r.bmw.status, 'disconnected');
     assert.strictEqual(r.bmw.hung, false);
@@ -122,29 +123,30 @@ test('a silent Bluetooth service gets nothing more until asked', async () => {
     await until(() => r.link.state === 'ready', 'ready again');
     await r.end();
 });
-test('a list that stops halfway: never cut, made again once the module was gone', async () => {
+test('a list that stops halfway, with the clock jumping: commands work, nothing is cut', async () => {
     const r = await rig({ stalls: 1 }), real = Date.now;
     try {
         r.link.start();
         await until(() => r.link.state === 'loading', 'loading');
         Date.now = () => real() - 3 * 365 * 86400000;           // the head unit's clock does this while it starts
-        for (let i = 0; i < 300 && r.link.state !== 'stalled'; i++) await sleep(10);
+        for (let i = 0; i < 300 && r.link.state !== 'ready'; i++) await sleep(10);
     } finally { Date.now = real; }
-    assert.strictEqual(r.link.state, 'stalled');
-    await sleep(500);
-    assert.strictEqual(r.bmw.calls.indexOf('Disconnect'), -1);
-    r.bmw.status = 'disconnected';
-    for (const c of r.bmw.chars) await r.bmw.disown(c);
-    await until(() => r.link.state === 'ready', 'ready');
-    await r.end();
-});
-test('stopped while the list is stuck: left connected', async () => {
-    const r = await rig({ stalls: 1 });
-    r.link.start();
-    await until(() => r.link.state === 'stalled', 'stalled');
+    assert.strictEqual(r.link.state, 'ready');
+    r.link.send('mute', jsr.FIELDS.mute.packet(true));
+    await until(() => r.bmw.writes.length === 1, 'a write');
+    assert.strictEqual(r.bmw.raw[0], '00f0010b000c001300000006' + 'faa602050108');
     await r.link.stop();
+    assert.strictEqual(r.link.detail, 'the module stays connected');
     assert.strictEqual(r.bmw.calls.indexOf('Disconnect'), -1);
     assert.strictEqual(r.bmw.hung, false);
+    await r.end();
+});
+test('the end of the service leaves the link to the next one', async () => {
+    const r = await rig();
+    r.link.start();
+    await until(() => r.link.state === 'ready', 'ready');
+    await r.link.stop(true);
+    assert.strictEqual(r.bmw.calls.indexOf('Disconnect'), -1);
     await r.end();
 });
 test('a lost link comes back', async () => {
@@ -171,7 +173,7 @@ test('a link left by a killed service is taken over, without a search', async ()
 });
 test('service: modes, setups, what is sent and what is kept', async () => {
     const b = await startBus(), bmw = await new FakeBmw({ growMs: 10 }).start(b.sock);
-    const o = { connectBus: () => new Bus(b.sock).connect(), times: FAST, uptime: () => 1e9 };
+    const o = { ttyDir: bmw.ttyDir, connectBus: () => new Bus(b.sock).connect(), times: FAST, uptime: () => 1e9 };
     const ex = new Exhaust(o), ctl = path.join(b.dir, 'ctl'), server = net.createServer((s) => ex.serve(s)).listen(ctl);
     const c = net.connect(ctl);
     let last = null, buf = '', errors = 0;
@@ -201,7 +203,7 @@ test('service: modes, setups, what is sent and what is kept', async () => {
     assert.strictEqual(again.link.address, 'AA:BB:CC:DD:EE:01');
     clearTimeout(ex._saving);
     await ex.link.stop();
-    c.destroy(); server.close(); bmw.bus.close(); b.stop();
+    c.destroy(); server.close(); bmw.bus.close(); bmw.tty.stop(); b.stop();
 });
 
 (async () => {

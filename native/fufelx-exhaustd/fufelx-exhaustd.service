@@ -13,7 +13,7 @@ StandardError=journal
 Nice=5
 Restart=always
 RestartSec=20
-# time to end the search, or to disconnect once the module's list is complete
+# time to end the search
 TimeoutStopSec=20s
 
 [Install]

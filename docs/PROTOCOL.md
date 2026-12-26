@@ -36,7 +36,7 @@ Notifications have the same format but arrive in pieces of one or two bytes: col
 |---:|---|---|---|
 | 3 | volume | 1 byte: `0`, or `round(0.45 · v) + 55` for v = 1–100 | works |
 | 5 | mute | `1` mute, `0` unmute | works, also from the head unit |
-| 4 | boost, the phone app's **Dynamic** | `6 · step`, step 0–5 | not tried |
+| 4 | boost, the phone app's **Dynamic** | `6 · step`, step 0–5 | works from the head unit |
 | 14 | start-up sound | `1` on, `0` off | not tried |
 | 16 | popcorn (pops and bangs) | `1` on, `0` off | works |
 | 18 | select sound | `1`–`8` | works |

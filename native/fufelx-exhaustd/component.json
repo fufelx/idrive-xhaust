@@ -1,7 +1,7 @@
 {
   "id": "fufelx-exhaustd",
   "kind": "tool",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "title": "Exhaust service",
   "description": "For the app Exhaust: the Bluetooth link to a JSR / XHAUST active-sound exhaust module over the head unit's own Bluetooth, and a sound setup per driving mode. Starts at the next head-unit start.",
@@ -11,6 +11,7 @@
   "files": [
     { "path": "exhaustd.js", "from": "exhaustd.js", "mode": "0644" },
     { "path": "link.js", "from": "link.js", "mode": "0644" },
+    { "path": "tty.js", "from": "tty.js", "mode": "0644" },
     { "path": "dbus.js", "from": "dbus.js", "mode": "0644" },
     { "path": "jsr.js", "from": "jsr.js", "mode": "0644" }
   ],

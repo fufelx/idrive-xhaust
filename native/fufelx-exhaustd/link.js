@@ -13,12 +13,20 @@
  *   - the search filter is ours only while our search runs;
  *   - when the service stops answering, nothing more is sent to it until the next start or until the user asks.
  *
- * States: off, waiting, searching, connecting, loading, stalled, ready, fault. Events: 'state', 'ready'.
+ *   - never write through the service (GattCharacteristic.WriteValue). Its library takes one read of its terminal
+ *     for one message: when an answer comes together with something the module sent by itself, the answer is lost,
+ *     and the service waits for it for ever, with a lock held that the phone's Bluetooth needs too. The commands go
+ *     into that terminal directly (tty.js), where nobody waits for an answer. The listing after a connect asks
+ *     the same way and can stop halfway for the same reason: the commands work all the same.
+ *
+ * States: off, waiting, searching, connecting, loading, ready, fault. Events: 'state', 'ready'.
  */
 const { EventEmitter } = require('events');
+const tty = require('./tty');
 
 const ADAPTER = 'org.bluez.hci0', ADAPTER_PATH = '/org/bluez/hci0', ADAPTER_IF = 'org.bluez.bluez.Adapter';
-const DEVICE_IF = 'org.bluez.bluez.Device.v3_0', SERVICE_IF = 'org.bluez.bluez.Service.v3_0', CHAR_IF = 'org.bluez.bluez.GattCharacteristic.v1_0';
+const DEVICE_IF = 'org.bluez.bluez.Device.v3_0', SERVICE_IF = 'org.bluez.bluez.Service.v3_0';
+const FFF2_HANDLE = 19;                   // a JSR-281C's, when the list stopped before it
 // the head unit's clock jumps by years while it starts: every wait is measured with this one
 const now = () => { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; };
 const VARIANT_STRING = 3;                 // a string's place in the service's variants, counted from the end (CommonAPI)
@@ -26,8 +34,8 @@ const VARIANT_STRING = 3;                 // a string's place in the service's v
 const TIMES = {
     boot: 75000,                          // no search before the head unit is up this long
     search: 12000, poll: 1000, settle: 3000,
-    connect: 25000, load: 90000, loadStable: 3000, loadGiveUp: 20000,
-    watch: 10000, gap: 120, call: 5000,
+    connect: 25000, load: 90000, loadStable: 3000, loadGiveUp: 12000,
+    watch: 10000, gap: 250, call: 5000,
     pauses: [20000, 30000, 60000, 120000, 300000],
 };
 
@@ -89,7 +97,8 @@ class Link extends EventEmitter {
         this.running = (this.running || Promise.resolve()).then(() => this._run(++this.gen));
     }
     /** Resolves when the link is down (or was left alone because it must not be cut now). */
-    stop() {
+    stop(keep) {
+        this.keep = !!keep;
         if (!this.on_) return this.running || Promise.resolve();
         this.on_ = false;
         this.gen++;
@@ -125,7 +134,8 @@ class Link extends EventEmitter {
             await this._sleep(pause);
         }
         this._closeBus();
-        this._set('off');
+        this._set('off', this.held ? 'the module stays connected' : '');
+        this.held = false;
     }
     _closeBus() { if (this.bus) { this.bus.removeAllListeners('close'); this.bus.close(); this.bus = null; } }
 
@@ -151,8 +161,8 @@ class Link extends EventEmitter {
             fresh = true;
         }
         this._set('loading');
-        const char = await this._load(dev, gen);
-        this.char = char;
+        const list = await this._load(dev, gen);
+        this.out = { dev, handle: list.handle };
         this.address = dev.slice(7).replace(/_/g, ':');
         this.fails = 0;
         if (gen === this.gen) { this._set('ready'); this.emit('ready', fresh); }
@@ -160,11 +170,12 @@ class Link extends EventEmitter {
             this._pump();
             await this._watch(dev, gen);
         } finally {
-            this.char = null;
+            this.out = null;
             this.queue.length = 0;
         }
-        // told to stop: everything is listed by now, so a disconnect is safe
-        await this._service(dev, 'Disconnect', 15000).catch((e) => this.log('disconnect: ' + e.message));
+        this.held = !list.complete && !this.keep;
+        // told to stop. Only a complete list makes a disconnect safe; at the end of the service the link is left to the next one
+        if (list.complete && !this.keep) await this._service(dev, 'Disconnect', 15000).catch((e) => this.log('disconnect: ' + e.message));
     }
     /** A module that is still connected (its object stays on the bus as long), however much of its list is there. */
     async _leftOver() {
@@ -190,7 +201,7 @@ class Link extends EventEmitter {
                 }
             } finally {
                 await this._adapter('StopDiscovery');
-                // the search ends a little after the answer; connecting into its end left the list half read
+                // the search ends a little after the answer, and the service connects nothing before that
                 for (let i = 0; i < 10 && (await this._adapter('getDiscoveringAttribute'))[0]; i++) await new Promise((r) => setTimeout(r, Math.min(this.t.poll, 300)));
             }
         } finally { await this._filter(false); }
@@ -215,7 +226,8 @@ class Link extends EventEmitter {
     }
     /**
      * Waits for the write characteristic, and for the list to stop growing. The list can stop halfway with the link
-     * up (seen on the car). Nothing may be done then: we wait until the module goes (engine off) and start over.
+     * up (seen on the car): after a good while of nothing we go on with the handle a JSR-281C has.
+     * -> { complete, handle: the value handle of FFF2 }
      */
     async _load(dev, gen) {
         const t0 = now();
@@ -224,17 +236,14 @@ class Link extends EventEmitter {
             const names = await this._ours(dev), at = now();
             if (names.length !== count) { count = names.length; since = at; }
             const char = names.filter((n) => /\.char_FFF2_\d+$/i.test(n))[0], still = at - since;
-            if (char && still >= this.t.loadStable) return char;
+            if (char && still >= this.t.loadStable) return { complete: true, handle: Number(/(\d+)$/.exec(char)[1]) + 1 };
             if (!char && still >= this.t.loadGiveUp) {
                 const st = await this._service(dev, 'getStatusAttribute').catch((e) => { if (e instanceof Fault || e.timeout) throw e; return ['gone']; });
                 if (st[0] !== 'connected') throw new Error('connection lost');
-                if (this.state !== 'stalled') this.log('link: the list stopped at ' + count + ' objects');
-                this._set('stalled');
-                if (gen !== this.gen) throw new Error('left connected');
-                await this._sleep(this.t.watch);
-                continue;
+                this.log('link: the list stopped at ' + count + ' objects, going on without it');
+                return { complete: false, handle: FFF2_HANDLE };
             }
-            if (at - t0 > this.t.load && this.state !== 'stalled') throw new Fault('the module\'s list never ended');
+            if (at - t0 > this.t.load) throw new Fault('the module\'s list never ended');
             // (also while told to stop: a list that still grows has to end first)
             await new Promise((r) => setTimeout(r, Math.min(this.t.poll, 500)));
         }
@@ -263,10 +272,9 @@ class Link extends EventEmitter {
         if (this.pumping) return;
         this.pumping = true;
         try {
-            while (this.char && this.queue.length) {
-                const q = this.queue.shift(), path = '/' + this.char.replace(CHAR_IF + '_', '').replace(/\./g, '/');
-                const r = await this._call(this.char, path, CHAR_IF, 'WriteValue', 'aya{s(yv)}', [q.bytes, []]);
-                if (r[0]) throw new Error('write refused: ' + r[0]);
+            while (this.out && this.queue.length) {
+                const q = this.queue.shift();
+                tty.send(this.o.ttyDir || tty.DIR, this.out.dev, this.out.handle, q.bytes);
                 this.emit('sent', q.key);
                 await new Promise((res) => setTimeout(res, this.t.gap));
             }
