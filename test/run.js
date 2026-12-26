@@ -36,10 +36,14 @@ test('packets are the ones the module took on the car', () => {
     assert.strictEqual(hex('dynamic', 6), 'faa602041e24');
     assert.strictEqual(hex('popcorn', true), 'faa602100113');
     assert.strictEqual(hex('startup', true), 'faa6020e0111');
+    assert.strictEqual(hex('rpm', [1500, 3500]), 'faa60511dc05ac0d' + 'b0');
+    assert.strictEqual(hex('tone', [0, 100]), 'faa6030d006474');
 });
 test('values out of range never become packets', () => {
     assert.deepStrictEqual(jsr.clean({ sound: 9, volume: -1, dynamic: 0, popcorn: 1, mute: 'x', evil: 1 }), {});
     assert.deepStrictEqual(jsr.clean({ sound: 1.5, volume: 100 }), { volume: 100 });
+    assert.deepStrictEqual(jsr.clean({ rpm: [3500, 1500], tone: [0, 101] }), {});
+    assert.deepStrictEqual(jsr.clean({ rpm: [1500], tone: 'x' }), {});
     assert.deepStrictEqual(jsr.clean(null), {});
 });
 test('driving modes, names and numbers', () => {
@@ -99,6 +103,14 @@ test('no module: waits, and finds it when it comes', async () => {
     assert.strictEqual(r.link.detail, 'module not found');
     r.bmw.present = true;
     await until(() => r.link.state === 'ready', 'ready');
+    await r.end();
+});
+test('a known module only: the one in the next car is left alone', async () => {
+    const r = await rig({}, { address: 'AA:BB:CC:DD:EE:99', times: Object.assign({}, FAST, { search: 400 }) });
+    r.link.start();
+    await until(() => r.link.state === 'waiting', 'waiting');
+    assert.strictEqual(r.link.detail, 'module not found');
+    assert.strictEqual(r.bmw.calls.indexOf('Connect'), -1);
     await r.end();
 });
 test('the car\'s own search is left alone', async () => {
@@ -211,6 +223,9 @@ test('service: modes, setups, what is sent and what is kept', async () => {
     assert.strictEqual(last.presets.ECO.startup, undefined, 'the start-up sound is not part of a mode');
     await until(() => bmw.writes.length === n + 2, 'both');
     assert.strictEqual(last.presets.SPORT.volume, 100, 'without auto nothing goes to a mode by itself');
+    send({ cmd: 'forget' });
+    await until(() => last.address === '' || last.link === 'searching', 'forgotten');
+    await until(() => last.link === 'ready' && last.address === 'AA:BB:CC:DD:EE:01', 'found again');
     ex.saveNow();
     const again = new Exhaust(o);
     assert.strictEqual(again.auto, false); assert.strictEqual(again.presets.ECO.volume, 20); assert.strictEqual(again.live.startup, true);

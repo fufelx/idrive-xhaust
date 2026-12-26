@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-XHAUST / JSR-281C BLE test client.
+JSR / XHAUST BLE test client.
 
 Connects to the active-sound exhaust module over BLE and lets you send
 commands interactively, so you can confirm the reverse-engineered protocol
@@ -11,7 +11,7 @@ Works on macOS, Linux and Raspberry Pi.
 Install deps:   pip install bleak
 Run:            python3 xhaust_test.py               # scan + pick device
                 python3 xhaust_test.py --address AA:BB:CC:DD:EE:FF
-                python3 xhaust_test.py --name XHAUST  # connect to first match
+                python3 xhaust_test.py --name JSR  # connect to first match
 
 Once connected, type commands at the prompt (see `help`).
 """
@@ -66,7 +66,7 @@ def pkt_volume(v):         return build(CMD_SET_VOLUME, [vol_byte(v)])
 def pkt_sound(n):          return build(CMD_SET_SOUND_REQ, [int(n) & 0xFF])
 def pkt_next_sound():      return build(CMD_NEXT_SOUND_REQ)
 def pkt_popcorn(on):       return build(CMD_POPCORN_SOUND, [1 if on else 0])
-def pkt_dynamic(step):     return build(CMD_DYNAMIC_REQ, [int(step) & 0xFF])
+def pkt_dynamic(step):     return build(CMD_SET_BOOST, [6 * (max(1, min(6, int(step))) - 1)])
 def pkt_boost(step):       return build(CMD_SET_BOOST, [(6 * int(step)) & 0xFF])
 def pkt_query_sounds():    return build(CMD_QUERY_SOUND_FILE_LIST, [3])
 def pkt_login_id(s):       return build(CMD_LOGIN_ID, list(s.encode("ascii")))
@@ -82,8 +82,7 @@ commands:
   sound <n>            select sound preset n
   next                 next sound
   popcorn on|off       pops & bangs
-  dynamic <1-4>        dynamic step
-  boost <step>         boost step
+  dynamic <1-6>        1 quiet at low revs, 6 loud (the phone app's Dynamic)
   query                ask module for its stored sound list
   login <id> <pwd>     send LOGIN_ID + LOGIN_PWD (only if module requires it)
   raw <hex...>         send raw bytes, e.g.  raw FA A6 02 05 01 08

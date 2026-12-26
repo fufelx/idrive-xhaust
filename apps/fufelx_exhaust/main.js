@@ -15,7 +15,8 @@ const { modeOf } = require('./modes');
 const W = 1600, H = 520;
 const FES = 'de.bmw.infotainment.drivingexcitement.FES';
 const MODES = [['SPORT', 'Sport'], ['COMFORT', 'Comfort'], ['ECO', 'Eco']];
-const TABS = ['Exhaust', 'Modes', 'Connection'];
+const TABS = ['Exhaust', 'Modes', 'Tuning', 'Connection'];
+const RPM = [1500, 3500], TONE = [0, 100];       // the phone app's, where a first change starts
 const LINK = { off: 'Released', waiting: 'Waiting', searching: 'Searching', connecting: 'Connecting', loading: 'Connecting', ready: 'Connected', fault: 'Bluetooth fault' };
 const GREEN = '#2fd27a';
 
@@ -81,6 +82,7 @@ mgu.run({
             if (cur) cv.text(cur[1], 1548, 84, 24, GREEN, { font: 'bold', align: 'right' });
             const row = (y, label) => cv.text(label, 976, y + 33, 24, t.dim);
             row(108, 'Volume'); volume(cv, t, 1220, 104, 328, L.volume, (v) => set({ volume: v }), 'vol');
+            cv.text('1 quiet at low revs, 6 loud', 976, 246, 17, t.dim);
             row(188, 'Dynamic'); dynamic(cv, t, 1220, 188, 328, L.dynamic, (v) => set({ dynamic: v }), 'dyn');
             row(268, 'Popcorn'); onOff(cv, t, 1220, 268, 328, L.popcorn, (v) => set({ popcorn: v }), 'pop');
             row(348, 'Start-up sound'); onOff(cv, t, 1220, 348, 328, L.startup, (v) => set({ startup: v }), 'sta');
@@ -111,6 +113,31 @@ mgu.run({
             });
         }
 
+        /** One end of a pair with - and +, kept in range and on its side of the other end. */
+        function end(cv, t, x, y, pair, first, i, step, lo, hi, field) {
+            const v = pair && pair[i];
+            cv.text(num(v), x + 164, y + 40, 40, v === undefined ? t.dim : t.text, { font: 'bold', align: 'center' });
+            const to = (d) => () => {
+                const p = (pair || first).slice();
+                p[i] = i ? G.clamp(p[1] + d, p[0], hi) : G.clamp(p[0] + d, lo, p[1]);
+                set({ [field]: p });
+            };
+            G.button(cv, t, x, y, 84, 54, '-', to(-step), { key: field + i + '-' });
+            G.button(cv, t, x + 244, y, 84, 54, '+', to(step), { key: field + i + '+' });
+        }
+        function drawTuning(cv, t) {
+            const L = st().live;
+            G.panel(cv, t, 24, 44, 764, 380, 'Popcorn and shift sound');
+            cv.text('Popcorn from, rpm', 56, 162, 24, t.dim); end(cv, t, 428, 124, L.rpm, RPM, 0, 100, 700, 5000, 'rpm');
+            cv.text('Shift sound from, rpm', 56, 252, 24, t.dim); end(cv, t, 428, 214, L.rpm, RPM, 1, 100, 700, 5000, 'rpm');
+            cv.text('Heard only above these revs', 56, 350, 20, t.dim);
+            G.panel(cv, t, 812, 44, 764, 380, 'Tone');
+            cv.text('At low revs', 844, 162, 24, t.dim); end(cv, t, 1216, 124, L.tone, TONE, 0, 5, 0, 100, 'tone');
+            cv.text('At high revs', 844, 252, 24, t.dim); end(cv, t, 1216, 214, L.tone, TONE, 1, 5, 0, 100, 'tone');
+            cv.text('Pitch of the exhaust sound', 844, 350, 20, t.dim);
+            cv.text('For all modes. Nothing is sent to the module until you change it here', 40, 476, 22, t.dim);
+        }
+
         function drawLink(cv, t) {
             const s = st(), on = !!client.state;
             G.panel(cv, t, 24, 44, 1552, 468, 'Module');
@@ -129,13 +156,15 @@ mgu.run({
                 G.button(cv, t, 64, 420, 460, 64, 'Search now', () => client.send({ cmd: 'retry' }), { key: 'retry', busy: s.link !== 'waiting' && s.link !== 'fault' });
                 G.button(cv, t, 548, 420, 460, 64, 'Release for the phone', () => client.send({ cmd: 'link', on: false }), { key: 'release' });
             } else G.button(cv, t, 64, 420, 460, 64, 'Connect', () => client.send({ cmd: 'link', on: true }), { key: 'connect', primary: true });
+            // (one module is kept: another one, in the next car, is never taken)
+            if (s.address) G.button(cv, t, 1032, 420, 460, 64, 'Forget this module', () => client.send({ cmd: 'forget' }), { key: 'forget', confirm: true });
         }
 
         function render() {
             const t = ctx.theme(), cv = ctx.canvas(W, H).clear(t.bg), s = st();
             const text = client.state ? LINK[s.link] || s.link : 'Service not running';
             G.frame(cv, t, TABS, page, [{ text, color: s.link === 'ready' ? GREEN : !client.state || s.link === 'fault' ? 'crit' : 'dim' }]);
-            [drawExhaust, drawModes, drawLink][page](cv, t);
+            [drawExhaust, drawModes, drawTuning, drawLink][page](cv, t);
             return ui.image('MAIN_GFX', cv);
         }
         language();

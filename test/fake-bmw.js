@@ -39,7 +39,7 @@ class Terminal {
 
 class FakeBmw {
     constructor(o) {
-        Object.assign(this, { mac: 'AA_BB_CC_DD_EE_01', alias: 'JSR-281C', present: true, growMs: 150, connectError: 0, foreignSearch: false, stalls: 0 }, o);
+        Object.assign(this, { mac: 'AA_BB_CC_DD_EE_01', alias: 'JSR-ED29', present: true, growMs: 150, connectError: 0, foreignSearch: false, stalls: 0 }, o);
         this.calls = []; this.writes = []; this.searching = false; this.le = false; this.status = 'disconnected'; this.hung = false; this.listed = true;
     }
     async start(sock) {

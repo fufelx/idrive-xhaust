@@ -2689,5 +2689,17 @@
 "Russian": "Русский",
 "Exhaust sound": "Звук выхлопа",
 "Address": "Адрес",
-"Restart the head unit to release the module": "Перезагрузите магнитолу, чтобы отпустить модуль"
+"Restart the head unit to release the module": "Перезагрузите магнитолу, чтобы отпустить модуль",
+"Tuning": "Тюнинг",
+"1 quiet at low revs, 6 loud": "1 тихо на низах, 6 громко",
+"Popcorn and shift sound": "Отстрелы и переключения",
+"Popcorn from, rpm": "Отстрелы от, об/мин",
+"Shift sound from, rpm": "Переключения от, об/мин",
+"Heard only above these revs": "Звучат только выше этих оборотов",
+"Tone": "Тон",
+"At low revs": "На низких оборотах",
+"At high revs": "На высоких оборотах",
+"Pitch of the exhaust sound": "Высота звука выхлопа",
+"For all modes. Nothing is sent to the module until you change it here": "Для всех режимов. Пока вы ничего не измените, модулю ничего не отправляется",
+"Forget this module": "Забыть этот модуль"
 }

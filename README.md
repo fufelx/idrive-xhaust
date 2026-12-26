@@ -6,7 +6,7 @@ Control a **JSR / XHAUST active-sound exhaust** from the BMW iDrive screen inste
 
 ![Exhaust page](docs/media/exhaust.png)
 
-> **Early version (0.1.3).** It works on the one car it was made on, for a short time so far. Do not use 0.1.0 or 0.1.1: they can hang the
+> **Early version (0.1.4).** It works on the one car it was made on, for a short time so far. Do not use 0.1.0 or 0.1.1: they can hang the
 > head unit's Bluetooth.
 > Read [What is tested](#what-is-tested) and [Risks](#risks) first.
 
@@ -14,14 +14,15 @@ Control a **JSR / XHAUST active-sound exhaust** from the BMW iDrive screen inste
 
 - Pick one of the module's 8 sounds, by touch
 - Volume, dynamic (1–6), popcorn, start-up sound, and the exhaust sound on or off
+- From which revs popcorn and the shift sound are heard, and the tone at low and high revs
 - **A setup for Sport, Comfort and Eco**, applied when you switch the driving mode
 - Works in the background: the app does not have to be open
 - Reconnects by itself, and can release the module for the phone app
 - English and Russian
 
-| Driving modes | Connection |
-|---|---|
-| ![Modes page](docs/media/modes.png) | ![Connection page](docs/media/connection.png) |
+| Driving modes | Tuning | Connection |
+|---|---|---|
+| ![Modes page](docs/media/modes.png) | ![Tuning page](docs/media/tuning.png) | ![Connection page](docs/media/connection.png) |
 
 *Screenshots from the emulator.*
 
@@ -37,13 +38,13 @@ iDrive 8 is not supported.
 
 | | Status |
 |---|---|
-| Finding the module and connecting over the head unit's Bluetooth | ✅ on the car (G22, Broadcom BCM89359, JSR-281C) |
+| Finding the module and connecting over the head unit's Bluetooth | ✅ on the car (G22, Broadcom BCM89359) |
 | Sounds, volume, dynamic, popcorn, mute from the head unit | ✅ on the car: 38 commands in a row, with music playing |
 | Installing from the Store, the screens | ✅ on the car (0.1.0 and 0.1.1) |
 | Changing the sound with the driving mode | ✅ on the car |
 | Search, reconnect, error handling | ✅ on a bench, against a simulated BMW Bluetooth service |
 | Hours of driving next to calls, music and CarPlay | ❌ not yet |
-| Start-up sound | ❌ not yet, taken from the phone app's code |
+| Start-up sound, revs for popcorn and shift sound, tone | ❌ not yet, taken from the phone app's code |
 | Other JSR / XHAUST modules, head units with an NXP chip | ❌ unknown |
 
 If you try it, please open an issue with your car, module and result, good or bad.
@@ -72,12 +73,20 @@ These are the defaults. Change them there, or set up a sound on the first page a
 under a mode. Adaptive counts as Comfort, Sport Plus and Sport Individual as Sport. The start-up
 sound and turning the exhaust sound off count for all modes. Turn **Follow the driving mode** off to choose everything by hand.
 
+**Dynamic** sets how loud the sound is at low revs: 1 is quiet at idle and grows with the revs, 6 is loud at all of them. XHAUST's manual
+counts the same six steps the other way round, so its level 6 is 1 here.
+
+**Tuning** holds what counts for all modes: the revs from which popcorn and the shift sound are heard, and the tone. Nothing of it is
+sent until you change it, so what you set with the phone app is left alone.
+
 **Connection → Release for the phone** disconnects the module so the phone app can use it. It stays released until you press **Connect**.
 Sometimes the module cannot be released safely; the page then asks you to restart the head unit.
 
+The app keeps to the first module it finds, so it never takes the one in a car next to you. After changing the module, press **Forget this module**.
+
 ### Other sound names
 
-The names are those of a JSR-281C. If your module has other sounds, create `/var/opt/fufelx-exhaustd/config.json` on the head unit:
+The names are those of the usual set of sounds. If others were loaded into your module with the maker's PC program, create `/var/opt/fufelx-exhaustd/config.json` on the head unit:
 
 ```json
 { "sounds": ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"] }
@@ -100,7 +109,8 @@ when there are several. Restart the head unit afterwards.
 | You see | Do |
 |---|---|
 | Service not running | Restart the head unit once after installing |
-| Waiting: module not found | Start the engine, close the phone app, then press **Search now** |
+| Waiting: module not found | Start the engine, close the phone app, then press **Search now**. The module prefers a phone it knows: turn that phone's Bluetooth off for a moment. New module: **Forget this module** |
+| No popcorn although it is on | It is heard only above the revs set under **Tuning** |
 | Waiting: the car is searching for a device | Leave the car's Bluetooth menu |
 | Bluetooth fault | Restart the head unit |
 | The app disappears for about 8 seconds after a mode change | That is BMW's own driving-mode menu on top of it. The app comes back when the menu closes |

@@ -26,7 +26,7 @@ const tty = require('./tty');
 
 const ADAPTER = 'org.bluez.hci0', ADAPTER_PATH = '/org/bluez/hci0', ADAPTER_IF = 'org.bluez.bluez.Adapter';
 const DEVICE_IF = 'org.bluez.bluez.Device.v3_0', SERVICE_IF = 'org.bluez.bluez.Service.v3_0';
-const FFF2_HANDLE = 19;                   // a JSR-281C's, when the list stopped before it
+const FFF2_HANDLE = 19;                   // on the module this was made with, for when the list stopped before it
 // the head unit's clock jumps by years while it starts: every wait is measured with this one
 const now = () => { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; };
 const VARIANT_STRING = 3;                 // a string's place in the service's variants, counted from the end (CommonAPI)
@@ -214,8 +214,9 @@ class Link extends EventEmitter {
             const m = /^org\.bluez\.bluez\.Device\.v3_0_org\.bluez\.hci0\.(dev_LE_[0-9A-F]{2}(?:_[0-9A-F]{2}){5})$/.exec(n);
             if (!m) continue;
             const dev = m[1];
-            let hit = this.address && dev === 'dev_LE_' + this.address.replace(/:/g, '_');
-            if (!hit && !other.has(dev)) {
+            // once known, only that one: the next car can have such a module too
+            let hit = !!this.address && dev === 'dev_LE_' + this.address.replace(/:/g, '_');
+            if (!this.address && !other.has(dev)) {
                 const r = await this._call(n, ADAPTER_PATH + '/' + dev, DEVICE_IF, 'getAliasAttribute').catch((e) => { if (e instanceof Fault) throw e; return ['']; });
                 if (r[0]) { if (r[0].toUpperCase().indexOf(this.o.name.toUpperCase()) === 0) hit = true; else other.add(dev); }
             }
@@ -226,7 +227,7 @@ class Link extends EventEmitter {
     }
     /**
      * Waits for the write characteristic, and for the list to stop growing. The list can stop halfway with the link
-     * up (seen on the car): after a good while of nothing we go on with the handle a JSR-281C has.
+     * up (seen on the car): after a good while of nothing we go on with the known handle.
      * -> { complete, handle: the value handle of FFF2 }
      */
     async _load(dev, gen) {
