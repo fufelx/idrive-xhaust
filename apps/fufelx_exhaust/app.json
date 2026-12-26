@@ -1,0 +1,35 @@
+{
+  "id": "fufelx_exhaust",
+  "title": "Exhaust",
+  "description": "Control a JSR / XHAUST active-sound exhaust from the iDrive screen: sound, volume, dynamic, popcorn, start-up sound, and a setup for each driving mode. Uses the head unit's own Bluetooth",
+  "texts": {
+    "ru": { "title": "Выхлоп", "description": "Управление активным выхлопом JSR / XHAUST с экрана iDrive: звук, громкость, динамика, отстрелы, звук запуска и свои настройки для каждого режима езды. Через штатный Bluetooth магнитолы" }
+  },
+  "version": "0.1.0",
+  "vendor": "fufelx",
+  "loggingId": "OAFX",
+  "iconGlyph": "engine",
+  "mguHmi": ["ID7"],
+  "requires": { "fufelx-exhaustd": "0.1.0" },
+  "autostart": true,
+  "signals": {
+    "de.bmw.infotainment.drivingexcitement.FES": {
+      "_optional": "a sound setup for each driving mode",
+      "statusFESVehicleDynamicSwitchHMI": "rs"
+    }
+  },
+  "screens": [
+    { "name": "MAIN", "kind": "canvas", "title": "Exhaust",
+      "buttons": [["BTN_NEXT", "Next sound"], ["BTN_MUTE", "Sound on / off"], ["BTN_PAGE", "Next page"], ["BTN_SETTINGS", "Settings"]] }
+  ],
+  "settings": [
+    { "key": "language", "label": "Language", "type": "choice", "default": "auto",
+      "options": [["auto", "Auto (head unit)"], ["en", "English"], ["ru", "Russian"]] },
+    { "key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour",
+      "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]] },
+    { "key": "layout", "label": "Screen layout", "type": "choice", "default": "full",
+      "options": [["full", "Full screen"], ["standard", "Standard"]] },
+    { "key": "renderer", "label": "Renderer", "type": "choice", "default": "auto",
+      "options": [["auto", "GPU 60 fps (default)"], ["software", "Software"]] }
+  ]
+}

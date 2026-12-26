@@ -1,0 +1,7 @@
+dist/
+preview/
+oap-sdk/
+old-prototype/
+__pycache__/
+.DS_Store
+*.apk

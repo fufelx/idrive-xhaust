@@ -1,0 +1,272 @@
+'use strict';
+/**
+ * link.js - the Bluetooth LE link to the exhaust module, through BMW's own Bluetooth service.
+ *
+ * GeniviBTService puts a BlueZ-like interface on the head unit's connectivity bus (docs/BMW-BLUETOOTH.md). It
+ * also carries the phone's calls and music, so this file is careful with it. The rules, each learnt on a car:
+ *
+ *   - never disconnect while the module's characteristics are still being listed: that hung the service until
+ *     the head unit was restarted;
+ *   - the service refuses to connect a phone while a search runs: searches are short, with growing pauses, and
+ *     none in the first minutes after a start, when the phone comes back;
+ *   - a search somebody else runs (the car's own "add a device") is left alone;
+ *   - the search filter is ours only while our search runs;
+ *   - when the service stops answering, nothing more is sent to it until the next start or until the user asks.
+ *
+ * States: off, waiting, searching, connecting, loading, ready, fault. Events: 'state', 'ready'.
+ */
+const { EventEmitter } = require('events');
+
+const ADAPTER = 'org.bluez.hci0', ADAPTER_PATH = '/org/bluez/hci0', ADAPTER_IF = 'org.bluez.bluez.Adapter';
+const DEVICE_IF = 'org.bluez.bluez.Device.v3_0', SERVICE_IF = 'org.bluez.bluez.Service.v3_0', CHAR_IF = 'org.bluez.bluez.GattCharacteristic.v1_0';
+const VARIANT_STRING = 3;                 // a string's place in the service's variants, counted from the end (CommonAPI)
+
+const TIMES = {
+    boot: 75000,                          // no search before the head unit is up this long
+    search: 12000, poll: 1000, settle: 1500,
+    connect: 25000, load: 60000, loadStable: 3000, loadGiveUp: 15000,
+    watch: 10000, gap: 120, call: 5000,
+    pauses: [20000, 30000, 60000, 120000, 300000],
+};
+
+class Fault extends Error {}
+
+class Link extends EventEmitter {
+    /** o: { connectBus() -> Promise<Bus>, name (the module's name starts with it), address ('' or 'AA:BB:..'), log, times, uptime() ms } */
+    constructor(o) {
+        super();
+        this.o = o;
+        this.log = o.log || (() => {});
+        this.t = Object.assign({}, TIMES, o.times);
+        this.state = 'off';
+        this.detail = '';
+        this.address = o.address || '';
+        this.fails = 0;
+        this.silent = 0;
+        this.queue = [];
+        this.gen = 0;                     // a new number stops the loop of the old one at its next step
+        this.on_ = false;
+    }
+    _set(state, detail) {
+        if (this.state === state && this.detail === (detail || '')) return;
+        this.state = state;
+        this.detail = detail || '';
+        this.log('link: ' + state + (detail ? ' (' + detail + ')' : ''));
+        this.emit('state');
+    }
+
+    /* ---------- calls ---------- */
+    async _call(dest, path, iface, member, sig, args, ms) {
+        try {
+            const r = await this.bus.call(dest, path, iface, member, sig, args, ms || this.t.call);
+            this.silent = 0;
+            return r;
+        } catch (e) {
+            if (e.timeout && ++this.silent >= 2) throw new Fault('the car\'s Bluetooth service does not answer');
+            throw e;
+        }
+    }
+    _adapter(member, sig, args) { return this._call(ADAPTER, ADAPTER_PATH, ADAPTER_IF, member, sig, args); }
+    async _filter(le) {
+        const r = await this._adapter('SetDiscoveryFilter', 'a{s(yv)}', [le ? [['Transport', [VARIANT_STRING, { sig: 's', value: 'le' }]]] : []]);
+        if (r[0]) throw new Error('search filter refused: ' + r[0]);
+    }
+    _service(dev, member, ms) {
+        return this._call('org.bluez.bluez.Service.v3_0_org.bluez.hci0.' + dev + '.GATT', ADAPTER_PATH + '/' + dev + '/GATT', SERVICE_IF, member, '', [], ms);
+    }
+    async _ours(dev) { const names = await this.bus.names(); return names.filter((n) => n.indexOf('.' + dev) > 0); }
+    _sleep(ms) { return new Promise((r) => { this._wake = r; this._timer = setTimeout(r, ms); }); }
+    _check(gen) { if (gen !== this.gen) throw new Error('stopped'); }
+
+    /* ---------- on and off ---------- */
+    start() {
+        if (this.on_) return;
+        this.on_ = true;
+        this.fails = 0;
+        this.silent = 0;
+        this.running = (this.running || Promise.resolve()).then(() => this._run(++this.gen));
+    }
+    /** Resolves when the link is down (or was left alone because it must not be cut now). */
+    stop() {
+        if (!this.on_) return this.running || Promise.resolve();
+        this.on_ = false;
+        this.gen++;
+        clearTimeout(this._timer);
+        if (this._wake) this._wake();
+        return this.running;
+    }
+    /** The user asks for it now: no waiting, and a fault is tried again. */
+    retry() {
+        if (!this.on_) { this.start(); return; }
+        if (this.state === 'waiting') { this.fails = 0; this.hurry = true; clearTimeout(this._timer); if (this._wake) this._wake(); }
+        if (this.state === 'fault') this.stop().then(() => { this.hurry = true; this.start(); });
+    }
+
+    async _run(gen) {
+        const alive = () => gen === this.gen;
+        while (alive()) {
+            try {
+                await this._session(gen);
+                this.fails = 0;
+            } catch (e) {
+                if (e instanceof Fault) {
+                    this._closeBus();
+                    this._set('fault', e.message);
+                    while (alive()) await this._sleep(3600000);
+                    break;
+                }
+                if (alive()) this._note = e.message;
+            }
+            if (!alive()) break;
+            const pause = this.t.pauses[Math.min(this.fails++, this.t.pauses.length - 1)];
+            this._set('waiting', this._note || '');
+            await this._sleep(pause);
+        }
+        this._closeBus();
+        this._set('off');
+    }
+    _closeBus() { if (this.bus) { this.bus.removeAllListeners('close'); this.bus.close(); this.bus = null; } }
+
+    async _session(gen) {
+        this._note = '';
+        const early = this.t.boot - this.o.uptime();
+        if (early > 0 && !this.hurry) { this._set('waiting', 'the car is starting'); await this._sleep(early); this._check(gen); }
+        this.hurry = false;
+        if (!this.bus || !this.bus.open) { this._closeBus(); this.bus = await this.o.connectBus(); this.bus.on('close', () => { if (this._wake) this._wake(); }); }
+        const powered = await this._adapter('getPoweredAttribute');
+        if (!powered[0]) throw new Error('Bluetooth is off');
+        // a link left by an earlier run of this service is taken over
+        let dev = await this._leftOver();
+        let fresh = false;
+        if (!dev) {
+            dev = await this._search(gen);
+            if (!dev) throw new Error('module not found');
+            await this._sleep(this.t.settle);
+            this._check(gen);
+            this._set('connecting');
+            const r = await this._service(dev, 'Connect', this.t.connect);
+            if (r[0]) throw new Error('connection refused: ' + r[0]);
+            fresh = true;
+        }
+        this._set('loading');
+        const char = await this._load(dev, gen);
+        this.char = char;
+        this.address = dev.slice(7).replace(/_/g, ':');
+        this.fails = 0;
+        if (gen === this.gen) { this._set('ready'); this.emit('ready', fresh); }
+        try {
+            this._pump();
+            await this._watch(dev, gen);
+        } finally {
+            this.char = null;
+            this.queue.length = 0;
+        }
+        // told to stop: everything is listed by now, so a disconnect is safe
+        await this._service(dev, 'Disconnect', 15000).catch((e) => this.log('disconnect: ' + e.message));
+    }
+    async _leftOver() {
+        if (!this.address) return null;
+        const dev = 'dev_LE_' + this.address.replace(/:/g, '_');
+        const names = await this._ours(dev);
+        if (!names.some((n) => /\.char_FFF2_\d+$/i.test(n))) return null;
+        const st = await this._service(dev, 'getStatusAttribute');
+        return st[0] === 'connected' ? dev : null;
+    }
+    async _search(gen) {
+        const busy = await this._adapter('getDiscoveringAttribute');
+        if (busy[0]) throw new Error('the car is searching for a device');
+        this._set('searching');
+        let found = null;
+        await this._filter(true);
+        try {
+            const r = await this._adapter('StartDiscovery');
+            if (r[0]) throw new Error('search refused: ' + r[0]);
+            const end = Date.now() + this.t.search, other = new Set();
+            try {
+                while (!found && Date.now() < end && gen === this.gen) {
+                    await this._sleep(this.t.poll);
+                    found = await this._match(other);
+                }
+            } finally { await this._adapter('StopDiscovery'); }
+        } finally { await this._filter(false); }
+        this._check(gen);
+        return found;
+    }
+    async _match(other) {
+        const names = await this.bus.names();
+        for (const n of names) {
+            const m = /^org\.bluez\.bluez\.Device\.v3_0_org\.bluez\.hci0\.(dev_LE_[0-9A-F]{2}(?:_[0-9A-F]{2}){5})$/.exec(n);
+            if (!m) continue;
+            const dev = m[1];
+            let hit = this.address && dev === 'dev_LE_' + this.address.replace(/:/g, '_');
+            if (!hit && !other.has(dev)) {
+                const r = await this._call(n, ADAPTER_PATH + '/' + dev, DEVICE_IF, 'getAliasAttribute').catch((e) => { if (e instanceof Fault) throw e; return ['']; });
+                if (r[0]) { if (r[0].toUpperCase().indexOf(this.o.name.toUpperCase()) === 0) hit = true; else other.add(dev); }
+            }
+            // its GATT object is what we connect through: it comes right after the device
+            if (hit && names.some((x) => x.slice(-(dev.length + 5)) === dev + '.GATT')) return dev;
+        }
+        return null;
+    }
+    /** Waits for the write characteristic, and for the list to stop growing. Never cuts the link while it grows. */
+    async _load(dev, gen) {
+        const t0 = Date.now();
+        let count = -1, since = t0;
+        for (;;) {
+            const names = await this._ours(dev);
+            const now = Date.now();
+            if (names.length !== count) { count = names.length; since = now; }
+            const char = names.filter((n) => /\.char_FFF2_\d+$/i.test(n))[0], still = now - since;
+            if (char && still >= this.t.loadStable) return char;
+            if (!char && still >= this.t.loadGiveUp && now - t0 >= this.t.loadGiveUp) {
+                const st = count ? await this._service(dev, 'getStatusAttribute') : ['gone'];
+                if (st[0] === 'connected') await this._service(dev, 'Disconnect', 15000);
+                throw new Error(st[0] === 'connected' ? 'this device has no FFF2: not a JSR module' : 'connection lost');
+            }
+            if (now - t0 > this.t.load) throw new Fault('the module\'s list never ended');
+            // (also while told to stop: the list has to end first)
+            await new Promise((r) => setTimeout(r, Math.min(this.t.poll, 500)));
+        }
+    }
+    async _watch(dev, gen) {
+        while (gen === this.gen) {
+            await this._sleep(this.t.watch);
+            if (gen !== this.gen) return;
+            if (!this.bus || !this.bus.open) throw new Error('bus connection closed');
+            if (this.dead) { const e = this.dead; this.dead = null; throw e; }
+            const st = await this._service(dev, 'getStatusAttribute').catch((e) => { if (e instanceof Fault || e.timeout) throw e; return ['gone']; });
+            if (st[0] !== 'connected') throw new Error('connection lost');
+        }
+    }
+
+    /* ---------- sending ---------- */
+    /** Queue one packet; a newer one of the same key replaces one still waiting. false when there is no link. */
+    send(key, bytes) {
+        if (this.state !== 'ready') return false;
+        const old = this.queue.filter((q) => q.key === key)[0];
+        if (old) old.bytes = bytes; else this.queue.push({ key, bytes });
+        this._pump();
+        return true;
+    }
+    async _pump() {
+        if (this.pumping) return;
+        this.pumping = true;
+        try {
+            while (this.char && this.queue.length) {
+                const q = this.queue.shift(), path = '/' + this.char.replace(CHAR_IF + '_', '').replace(/\./g, '/');
+                const r = await this._call(this.char, path, CHAR_IF, 'WriteValue', 'aya{s(yv)}', [q.bytes, []]);
+                if (r[0]) throw new Error('write refused: ' + r[0]);
+                this.emit('sent', q.key);
+                await new Promise((res) => setTimeout(res, this.t.gap));
+            }
+        } catch (e) {
+            this.log('send: ' + e.message);
+            this.queue.length = 0;
+            this.dead = e;                // the watch loop ends the session with it
+            clearTimeout(this._timer);
+            if (this._wake) this._wake();
+        } finally { this.pumping = false; }
+    }
+}
+
+module.exports = { Link, Fault, TIMES };
