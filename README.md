@@ -114,6 +114,7 @@ when there are several. Restart the head unit afterwards.
 | No popcorn although it is on | It is heard only above the revs set under **Tuning** |
 | Waiting: the car is searching for a device | Leave the car's Bluetooth menu |
 | Bluetooth fault | Restart the head unit |
+| The app does not open, or closes after a minute | Look at the head unit's date (`date` over SSH). Each app gets a certificate for 30 years. When the clock has jumped past its end, 2179 on one car, the head unit does not let the app in. Remove **Exhaust** in the Store and install it again: the new certificate counts from the wrong date and works with the right one too. The setups are kept, the service has them |
 | The app disappears for about 8 seconds after a mode change | That is BMW's own driving-mode menu on top of it. The app comes back when the menu closes |
 | Driving mode: not reported yet | Switch the mode once. If it stays, open an issue |
 
