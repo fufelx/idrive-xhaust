@@ -45,7 +45,7 @@ class FakeBmw {
     async start(sock) {
         this.ttyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'exh-tty-'));
         this.raw = [];
-        this.tty = new Terminal((hex) => { this.raw.push(hex); this.writes.push(hex.slice(24)); });
+        this.tty = new Terminal((hex) => { if (hex === this.open) { this.resume(); return; } this.raw.push(hex); this.writes.push(hex.slice(24)); });
         fs.symlinkSync(await this.tty.ready, path.join(this.ttyDir, 'GATT_' + this.mac));
         this.bus = await new Bus(sock).connect(); this.bus.onCall = (m, reply) => this.called(m, reply); await this.own('org.bluez.hci0'); return this; }
     own(n) { return this.bus.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus', 'RequestName', 'su', [n, 0]).catch(() => {}); }
@@ -55,6 +55,13 @@ class FakeBmw {
     async appear(mac) {
         await this.own('org.bluez.bluez.Device.v3_0_org.bluez.hci0.dev_LE_' + mac);
         await this.own('org.bluez.bluez.Service.v3_0_org.bluez.hci0.dev_LE_' + mac + '.GATT');
+    }
+    /** The lost answer came after all: the list goes on, and stops again while there are stalls left. */
+    async resume() {
+        this.open = null;
+        if (this.stalls-- > 0) { await this.own(this.chars[1]); this.open = '000701040006000e000d0017'; return; }
+        for (const c of this.chars) { await new Promise((r) => setTimeout(r, this.growMs)); await this.own(c); }
+        this.listed = true;
     }
     async called(m, reply) {
         const args = JSON.stringify(m.args);
@@ -77,7 +84,7 @@ class FakeBmw {
             this.status = 'connected'; this.listed = false; err(0);
             const stalled = this.stalls-- > 0;
             for (const c of (stalled ? this.chars.slice(0, 1) : this.chars)) { await new Promise((r) => setTimeout(r, this.growMs)); await this.own(c); }
-            if (!stalled) this.listed = true;
+            if (stalled) this.open = '000501040006000a0009000c'; else this.listed = true;
             break;
         case 'Disconnect':
             if (!this.listed) { this.hung = true; break; }

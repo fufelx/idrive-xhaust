@@ -5,12 +5,12 @@
   "texts": {
     "ru": { "title": "Выхлоп", "description": "Управление активным выхлопом JSR / XHAUST с экрана iDrive: звук, громкость, динамика, отстрелы, звук запуска и свои настройки для каждого режима езды. Через штатный Bluetooth магнитолы" }
   },
-  "version": "0.1.4",
+  "version": "0.1.5",
   "vendor": "fufelx",
   "loggingId": "OAFX",
   "iconGlyph": "engine",
   "mguHmi": ["ID7"],
-  "requires": { "fufelx-exhaustd": "0.1.4" },
+  "requires": { "fufelx-exhaustd": "0.1.5" },
   "autostart": true,
   "signals": {
     "de.bmw.infotainment.drivingexcitement.FES": {

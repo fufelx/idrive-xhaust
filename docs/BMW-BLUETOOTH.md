@@ -69,12 +69,38 @@ disassembly; it fits everything seen on the car.) A device that talks a lot, lik
 
 - **`WriteValue` can hang all of `GeniviBTService`**, because it holds a lock meanwhile. Calls, music and CarPlay lose Bluetooth until
   the head unit is restarted (hold the volume knob for about 30 seconds).
-- **The list of characteristics often stops halfway** after `Connect`, in 3 of 5 connections. The link is up and usable all the same.
-- **`Disconnect` then hangs the service too**, even minutes later. Leave such a link alone.
+- **The list of characteristics often stops halfway** after `Connect`: in most connections to this module, always at its battery
+  service. The link is up and usable all the same.
+- **`Disconnect` then hangs the service too**, even minutes later. BMW disconnects everything itself before the head unit goes to
+  sleep, so a stuck list means no Bluetooth for the phone when the driver comes back.
+
+### Getting a stuck list going again
+
+Send the request that lost its answer once more, with the same sequence. The answer comes again, the wait ends and the list goes on;
+if the first answer was only late, the second is ignored. Tried on the car, 4 of 4: from 8 objects to all 27, and `Disconnect` was
+safe afterwards.
+
+The open request is in the memory of `GeniviBTService`, which root can read through `/proc/<pid>/mem`. The library's structure for a
+device has the terminal's file number at +0, a callback at +8, the sequence at +24, the semaphore at +32 and a pointer to the request
+at +48. An example, the characteristics between handles 9 and 12:
+
+```
+00 | seq | 01 04 | length of the rest (2) | 00 0A | first handle (2) | last handle (2)
+00   05    01 04   00 06                    00 0A   00 09              00 0C
+```
+
+Do it right after the connect. Once the service has hung over a disconnect or a sleep, this wakes the thread but not the service.
+On the car the list of paired phones was empty after trying that, and they had to be paired again.
+
+### Other things
+
 - While a search runs, the service refuses to connect other devices, phones included (`Error, discovery is in progress`, from its
   code). Keep searches short, and do not search right after the start.
 - The search filter is shared with the car's own "add a device". Put it back.
 - The clock jumps by years while the head unit starts. Measure waits with `process.hrtime()`, not `Date.now()`.
 
-`native/fufelx-exhaustd` follows these rules. `link.js` has the connection, `tty.js` the write, and `dbus.js` is a small D-Bus client in
+- After a sleep the phone reconnects as after a start. `CLOCK_MONOTONIC` stands still in the sleep and `/proc/uptime` does not, which
+  shows that there was one.
+
+`native/fufelx-exhaustd` follows these rules. `link.js` has the connection, `tty.js` the write, `pending.js` finds the open request, and `dbus.js` is a small D-Bus client in
 plain Node 8. They can be used for other devices.

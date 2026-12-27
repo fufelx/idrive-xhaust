@@ -6,8 +6,8 @@ Control a **JSR / XHAUST active-sound exhaust** from the BMW iDrive screen inste
 
 ![Exhaust page](docs/media/exhaust.png)
 
-> **Early version (0.1.4).** It works on the one car it was made on, for a short time so far. Do not use 0.1.0 or 0.1.1: they can hang the
-> head unit's Bluetooth.
+> **Early version (0.1.5).** It works on the one car it was made on, for a few days so far. Do not use anything older: it can hang the
+> head unit's Bluetooth, up to 0.1.4 when the car goes to sleep.
 > Read [What is tested](#what-is-tested) and [Risks](#risks) first.
 
 ## Features
@@ -43,6 +43,8 @@ iDrive 8 is not supported.
 | Installing from the Store, the screens | ✅ on the car (0.1.0 and 0.1.1) |
 | Changing the sound with the driving mode | ✅ on the car |
 | Search, reconnect, error handling | ✅ on a bench, against a simulated BMW Bluetooth service |
+| Disconnecting without hanging Bluetooth | ✅ on the car: 4 of 4 with 0.1.5 |
+| The car going to sleep and waking up | ❌ hung Bluetooth up to 0.1.4. 0.1.5 has the fix, a real sleep is not tried yet |
 | Hours of driving next to calls, music and CarPlay | ❌ not yet |
 | Start-up sound, revs for popcorn and shift sound, tone | ❌ not yet, taken from the phone app's code |
 | Other JSR / XHAUST modules, head units with an NXP chip | ❌ unknown |
@@ -98,8 +100,7 @@ when there are several. Restart the head unit afterwards.
 ## Risks
 
 - **The Bluetooth service is shared with your phone.** Earlier versions hung it several times, and the phone had no Bluetooth until
-  the head unit was restarted. 0.1.2 avoids the two calls that did it ([details](docs/BMW-BLUETOOTH.md#what-goes-wrong)) and stops
-  sending anything when Bluetooth stops answering. It can still happen.
+  the head unit was restarted. The causes are known and [worked around](docs/BMW-BLUETOOTH.md#what-goes-wrong). It can still happen.
 - If it does: restart the head unit. If it keeps happening, remove **Exhaust** and **Exhaust service** in the Store and restart.
 - Your car, your risk. Root access and third-party software can cause faults and affect the warranty.
 - Loud exhaust sound may be illegal where you drive. Set the sound up while parked.

@@ -6,7 +6,8 @@ process.env.EXHAUST_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'exh-data-'));
 const { Bus, encode, decode } = require('../native/fufelx-exhaustd/dbus');
 const { Link } = require('../native/fufelx-exhaustd/link');
 const jsr = require('../native/fufelx-exhaustd/jsr');
-const { Exhaust, PRESETS } = require('../native/fufelx-exhaustd/exhaustd');
+const { Exhaust, PRESETS, awakeClock } = require('../native/fufelx-exhaustd/exhaustd');
+const { readRequest, structures } = require('../native/fufelx-exhaustd/pending');
 const { modeOf } = require('../apps/fufelx_exhaust/modes');
 const { startBus, FakeBmw } = require('./fake-bmw');
 
@@ -18,7 +19,7 @@ const test = (name, fn) => tests.push([name, fn]);
 
 async function rig(fakeOpts, linkOpts) {
     const b = await startBus(), bmw = await new FakeBmw(fakeOpts).start(b.sock);
-    const link = new Link(Object.assign({ connectBus: () => new Bus(b.sock).connect(), name: 'JSR', ttyDir: bmw.ttyDir, times: FAST, uptime: () => 1e9 }, linkOpts));
+    const link = new Link(Object.assign({ connectBus: () => new Bus(b.sock).connect(), name: 'JSR', ttyDir: bmw.ttyDir, pending: () => null, times: FAST, uptime: () => 1e9 }, linkOpts));
     const states = [];
     link.on('state', () => states.push(link.state));
     return { b, bmw, link, states, async end() { link.stop(); await Promise.race([link.running, sleep(3000)]); bmw.bus.close(); bmw.tty.stop(); b.stop(); } };
@@ -153,6 +154,37 @@ test('a list that stops halfway, with the clock jumping: commands work, nothing 
     assert.strictEqual(r.bmw.hung, false);
     await r.end();
 });
+test('a list that stops, twice: the open request again, and it is complete and safe to cut', async () => {
+    let bmw = null;
+    const r = await rig({ stalls: 2 }, { pending: () => (bmw.open ? Buffer.from(bmw.open, 'hex') : null) });
+    bmw = r.bmw;
+    r.link.start();
+    await until(() => r.link.state === 'ready', 'ready');
+    assert.strictEqual(r.bmw.listed, true);
+    assert.deepStrictEqual(r.bmw.raw, [], 'nothing but the two requests');
+    await r.link.stop();
+    assert.strictEqual(r.bmw.status, 'disconnected');
+    assert.strictEqual(r.bmw.hung, false);
+    await r.end();
+});
+test('the open request: found by its structure, and only if it reads', () => {
+    const b = Buffer.alloc(256), code = 0x55fd17c64d20, at = 0x7f3cf0044a10;
+    const put = (v, o) => { b.writeUInt32LE(v % 4294967296, o); b.writeUInt32LE(Math.floor(v / 4294967296), o + 4); };
+    b.writeUInt32LE(46, 64); put(code, 72); b[88] = 5; put(at, 112);
+    const got = [];
+    structures(b, 256, (a) => a === code, (file, seq, p) => got.push([file, seq, p]));
+    assert.deepStrictEqual(got, [[46, 5, at]]);
+    const q = (h) => readRequest(Buffer.from(h, 'hex'), 5);
+    assert.strictEqual(q('000501040006000a0009000c000000004000').toString('hex'), '000501040006000a0009000c');
+    ['000601040006000a0009000c', '0005010b000c001300000006faa602050108', '010501040006000a0009000c', '00050104ffff000a', '0005', '000501040006000a'].forEach((h) => assert.strictEqual(q(h), null, h));
+});
+test('time awake: counts again after a sleep', () => {
+    let up = 1000, mono = 1000;
+    const awake = awakeClock(() => up, () => mono);
+    up += 500000; mono += 500000; assert.strictEqual(awake(), 501000);
+    up += 7200000 + 100; mono += 100; assert.strictEqual(awake(), 0);
+    up += 30000; mono += 30000; assert.strictEqual(awake(), 30000);
+});
 test('the end of the service leaves the link to the next one', async () => {
     const r = await rig();
     r.link.start();
@@ -185,7 +217,7 @@ test('a link left by a killed service is taken over, without a search', async ()
 });
 test('service: modes, setups, what is sent and what is kept', async () => {
     const b = await startBus(), bmw = await new FakeBmw({ growMs: 10 }).start(b.sock);
-    const o = { ttyDir: bmw.ttyDir, connectBus: () => new Bus(b.sock).connect(), times: FAST, uptime: () => 1e9 };
+    const o = { ttyDir: bmw.ttyDir, pending: () => null, connectBus: () => new Bus(b.sock).connect(), times: FAST, uptime: () => 1e9 };
     const ex = new Exhaust(o), ctl = path.join(b.dir, 'ctl'), server = net.createServer((s) => ex.serve(s)).listen(ctl);
     const c = net.connect(ctl);
     let last = null, buf = '', errors = 0;

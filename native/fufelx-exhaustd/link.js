@@ -17,12 +17,16 @@
  *     for one message: when an answer comes together with something the module sent by itself, the answer is lost,
  *     and the service waits for it for ever, with a lock held that the phone's Bluetooth needs too. The commands go
  *     into that terminal directly (tty.js), where nobody waits for an answer. The listing after a connect asks
- *     the same way and can stop halfway for the same reason: the commands work all the same.
+ *     the same way and can stop halfway for the same reason. Then its open request is sent once more (pending.js),
+ *     which gets it going again. That matters: the car itself disconnects everything before it goes to sleep, and
+ *     with a list that is stuck the service hangs there, and the phone has no Bluetooth when the driver is back;
+ *   - after a sleep it is as after a start: the phone first.
  *
  * States: off, waiting, searching, connecting, loading, ready, fault. Events: 'state', 'ready'.
  */
 const { EventEmitter } = require('events');
 const tty = require('./tty');
+const pending = require('./pending');
 
 const ADAPTER = 'org.bluez.hci0', ADAPTER_PATH = '/org/bluez/hci0', ADAPTER_IF = 'org.bluez.bluez.Adapter';
 const DEVICE_IF = 'org.bluez.bluez.Device.v3_0', SERVICE_IF = 'org.bluez.bluez.Service.v3_0';
@@ -34,7 +38,7 @@ const VARIANT_STRING = 3;                 // a string's place in the service's v
 const TIMES = {
     boot: 75000,                          // no search before the head unit is up this long
     search: 12000, poll: 1000, settle: 3000,
-    connect: 25000, load: 90000, loadStable: 3000, loadGiveUp: 12000,
+    connect: 25000, load: 90000, loadStable: 3000, loadGiveUp: 4000, nudges: 12,
     watch: 10000, gap: 250, call: 5000,
     pauses: [20000, 30000, 60000, 120000, 300000],
 };
@@ -42,7 +46,7 @@ const TIMES = {
 class Fault extends Error {}
 
 class Link extends EventEmitter {
-    /** o: { connectBus() -> Promise<Bus>, name (the module's name starts with it), address ('' or 'AA:BB:..'), log, times, uptime() ms } */
+    /** o: { uptime() ms since the start or the last sleep, pending(terminal) -> Buffer or null, connectBus() -> Promise<Bus>, name (the module's name starts with it), address ('' or 'AA:BB:..'), log, times } */
     constructor(o) {
         super();
         this.o = o;
@@ -227,12 +231,13 @@ class Link extends EventEmitter {
     }
     /**
      * Waits for the write characteristic, and for the list to stop growing. The list can stop halfway with the link
-     * up (seen on the car): after a good while of nothing we go on with the known handle.
+     * up (seen on the car): after a while of nothing the open request is sent again, and if
+     * that does not help either we go on with the known handle.
      * -> { complete, handle: the value handle of FFF2 }
      */
     async _load(dev, gen) {
         const t0 = now();
-        let count = -1, since = t0;
+        let count = -1, since = t0, nudges = 0;
         for (;;) {
             const names = await this._ours(dev), at = now();
             if (names.length !== count) { count = names.length; since = at; }
@@ -241,6 +246,13 @@ class Link extends EventEmitter {
             if (!char && still >= this.t.loadGiveUp) {
                 const st = await this._service(dev, 'getStatusAttribute').catch((e) => { if (e instanceof Fault || e.timeout) throw e; return ['gone']; });
                 if (st[0] !== 'connected') throw new Error('connection lost');
+                const what = nudges < this.t.nudges && this._nudge(dev);
+                if (what) {
+                    this.log('link: the list stopped at ' + count + ' objects, asked again: ' + what);
+                    nudges++;
+                    since = now();
+                    continue;
+                }
                 this.log('link: the list stopped at ' + count + ' objects, going on without it');
                 return { complete: false, handle: FFF2_HANDLE };
             }
@@ -248,6 +260,15 @@ class Link extends EventEmitter {
             // (also while told to stop: a list that still grows has to end first)
             await new Promise((r) => setTimeout(r, Math.min(this.t.poll, 500)));
         }
+    }
+    /** The service's open request once more: what was sent, or null. */
+    _nudge(dev) {
+        try {
+            const t = tty.terminal(this.o.ttyDir || tty.DIR, dev), r = (this.o.pending || pending.find)(t);
+            if (!r) return null;
+            tty.raw(t, r);
+            return r.toString('hex');
+        } catch (e) { this.log('link: ' + e.message); return null; }
     }
     async _watch(dev, gen) {
         while (gen === this.gen) {

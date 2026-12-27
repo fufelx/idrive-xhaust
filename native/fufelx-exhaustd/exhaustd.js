@@ -29,7 +29,7 @@ const { Bus } = require('./dbus');
 const { Link } = require('./link');
 const { FIELDS, ORDER, clean } = require('./jsr');
 
-const VERSION = '0.1.4';
+const VERSION = '0.1.5';
 const DATA = process.env.EXHAUST_DATA || '/var/opt/fufelx-exhaustd';
 const CTL = process.env.EXHAUST_CTL || '/run/fufelx-exhaustd/ctl.sock';
 const BUS = process.env.EXHAUST_BUS || '/var/run/dbus/connectivity_socket';
@@ -54,6 +54,19 @@ function readJson(file) {
     }
 }
 
+/**
+ * ms since the head unit started or last woke up. The monotonic clock stands still in its sleep, the uptime does
+ * not: when they drift apart, it slept.
+ */
+function awakeClock(uptime, monotonic) {
+    let gap = uptime() - monotonic(), woke = null;
+    return () => {
+        const u = uptime(), m = monotonic();
+        if (u - m - gap > 5000) { gap = u - m; woke = m; }
+        return woke === null ? u : m - woke;
+    };
+}
+
 class Exhaust {
     constructor(o) {
         const saved = readJson(path.join(DATA, 'state.json')), conf = readJson(path.join(DATA, 'config.json'));
@@ -67,10 +80,13 @@ class Exhaust {
         this.clients = new Set();
         const mac = /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i;
         const address = [conf.address, saved.address].filter((a) => typeof a === 'string' && mac.test(a))[0] || '';
+        const awake = awakeClock(() => os.uptime() * 1000, () => { const t = process.hrtime(); return t[0] * 1000 + t[1] / 1e6; });
+        const tick = setInterval(awake, 5000);          // (so that a sleep is noticed when it ends)
+        if (tick.unref) tick.unref();
         this.link = new Link(Object.assign({
             connectBus: () => new Bus(BUS).connect(),
             name: typeof conf.name === 'string' && conf.name ? conf.name : 'JSR',
-            address: address.toUpperCase(), log, uptime: () => os.uptime() * 1000,
+            address: address.toUpperCase(), log, uptime: awake,
         }, o));
         this.link.on('state', () => this.changed());
         this.link.on('ready', () => { this.save(); this.apply(this.auto && this.mode ? this.presets[this.mode] : {}, true); });
@@ -204,4 +220,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { Exhaust, MODES, PRESETS, SOUNDS };
+module.exports = { Exhaust, awakeClock, MODES, PRESETS, SOUNDS };

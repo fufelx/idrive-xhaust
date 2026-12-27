@@ -24,11 +24,15 @@ function request(handle, data) {
     data.copy(b, 12);
     return b;
 }
-/** dev: 'dev_LE_AA_BB_..'. Throws when the terminal is gone (the link too, then) or takes nothing. */
-function send(dir, dev, handle, data) {
-    const link = path.join(dir, 'GATT_' + dev.slice(7));
-    if (!/^\/dev\/pts\/\d+$/.test(fs.readlinkSync(link))) throw new Error(link + ' is not a terminal');
-    const c = fs.constants, fd = fs.openSync(link, c.O_WRONLY | c.O_NOCTTY | c.O_NONBLOCK), b = request(handle, data);
+/** dev: 'dev_LE_AA_BB_..'. Throws when the terminal is gone (the link too, then). */
+function terminal(dir, dev) {
+    const link = path.join(dir, 'GATT_' + dev.slice(7)), t = fs.readlinkSync(link);
+    if (!/^\/dev\/pts\/\d+$/.test(t)) throw new Error(link + ' is not a terminal');
+    return t;
+}
+function send(dir, dev, handle, data) { raw(terminal(dir, dev), request(handle, data)); }
+function raw(t, b) {
+    const c = fs.constants, fd = fs.openSync(t, c.O_WRONLY | c.O_NOCTTY | c.O_NONBLOCK);
     try { if (fs.writeSync(fd, b, 0, b.length) !== b.length) throw new Error('short write'); } finally { fs.closeSync(fd); }
 }
-module.exports = { request, send, DIR };
+module.exports = { request, send, raw, terminal, DIR };
